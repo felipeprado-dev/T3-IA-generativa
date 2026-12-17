@@ -610,6 +610,30 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
 // A navegação existe antes da partida. EstadoJogo só vale dentro da arena.
 typedef enum { MENU, INSTRUCOES, EQUIPE, MAPA, POUSO, PARTIDA, SAIR } Tela;
 
+static void linha_resumo(const char *rotulo, const char *valor, int y) {
+    desenhar_texto(rotulo,430,y,24,LIGHTGRAY);
+    desenhar_texto(valor,850-medir_texto(valor,24),y,24,ouro);
+    DrawRectangle(430,y+34,420,1,(Color){153,119,78,120});
+}
+
+/* Fim da campanha: só mostra a contagem que a lógica guardou. */
+static void tela_final(const Jogo *j, bool derrota) {
+    const Estatisticas *s = jogo_obter_estatisticas(j);
+    moldura((Rectangle){370,130,540,460},noite,ouro);
+    centro(derrota ? "Derrota" : "Vitória!",640,158,46,ouro);
+    centro("Resumo da campanha",640,222,18,LIGHTGRAY);
+    linha_resumo("Turnos jogados",TextFormat("%d",s->turnos),270);
+    linha_resumo("Dano causado",TextFormat("%d",s->dano_total),320);
+    linha_resumo("Cura total",TextFormat("%d",s->cura_total),370);
+    int m = estatisticas_melhor_heroi(s);
+    linha_resumo("Mais dano",m < 0 ? "-" : j->batalha.jogadores[m].nome,420);
+    if (m >= 0) {
+        const char *det = TextFormat("%d de dano", s->dano_heroi[m]);
+        desenhar_texto(det,850-medir_texto(det,18),458,18,LIGHTGRAY);
+    }
+    centro("Clique para voltar ao menu",640,528,23,WHITE);
+}
+
 static void titulo(void) {
     const char *nome = "MANJUBA";
     int tam = 74;
@@ -1025,9 +1049,13 @@ void loop_jogo(Jogo *jogo,bool teste){
                 bool proximo = estado == JOGO_VITORIA_COMBATE;
                 desenhar_textura_em(sprites.background,(Rectangle){0,0,1280,720},WHITE);
                 DrawRectangle(0,0,1280,720,(Color){10,13,22,148});
-                moldura((Rectangle){310,245,660,215},noite,ouro);
-                centro(estado==JOGO_DERROTA ? "Derrota" : proximo ? "Combate vencido!" : "Vitória!",640,289,46,ouro);
-                centro(proximo ? "Clique para avançar" : "Clique para voltar ao menu",640,380,23,WHITE);
+                if (proximo) {
+                    moldura((Rectangle){310,245,660,215},noite,ouro);
+                    centro("Combate vencido!",640,289,46,ouro);
+                    centro("Clique para avançar",640,380,23,WHITE);
+                } else {
+                    tela_final(jogo, estado == JOGO_DERROTA);
+                }
                 if (!pausado && !em_fade && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                     if (proximo) iniciar_transicao(&transicao, TRANSICAO_TELA, MAPA, TOTAL_NIVEIS, -1);
                     else iniciar_transicao(&transicao, TRANSICAO_FIM_PARTIDA, MENU, TOTAL_NIVEIS, -1);

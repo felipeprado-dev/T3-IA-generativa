@@ -131,6 +131,7 @@ static int montar_equipe(Jogo* jogo, const Equipe *e) {
         }
     }
     jogo->nivel = TOTAL_NIVEIS;
+    estatisticas_zerar(&jogo->estatisticas);
     return 1;
 erro:
     jogo_finalizar(jogo);
@@ -406,7 +407,9 @@ int jogo_usar_no_alvo(Jogo *jogo, int pos, int indice) {
     jogo->acao = (Acao){.ator=ator};
     jogo->novos_logs=0;
     jogo_registrar_log(jogo,c.nome);
+    FotoVidas antes = estatisticas_foto(&jogo->batalha);
     aplicar_habilidade(&jogo->batalha,&jogo->acao,c,alvo);
+    estatisticas_registrar(&jogo->estatisticas,antes,&jogo->batalha,ator->numero_baralho);
     atualizar_estado_apos_acao(jogo);
     return 1;
 }
@@ -438,6 +441,7 @@ int jogo_rotacionar_baralho(Jogo* jogo) {
     snprintf(msg, sizeof msg, "%s rotaciona o baralho.", ator->nome);
     jogo_registrar_log(jogo, msg);
 
+    estatisticas_registrar(&jogo->estatisticas, estatisticas_foto(&jogo->batalha), &jogo->batalha, ator->numero_baralho);
     atualizar_estado_apos_acao(jogo);
     return 1;
 }
@@ -450,10 +454,16 @@ int jogo_executar_turno_inimigo(Jogo* jogo) {
 
     jogo->novos_logs = 0;
     jogo->acao = (Acao){.ator=ator,.habilidade=SOCO};
+    FotoVidas antes = estatisticas_foto(&jogo->batalha);
     executar_plano(&jogo->acao, &jogo->batalha, NULL, jogo->carta_inimigo.efeito);
+    estatisticas_registrar(&jogo->estatisticas, antes, &jogo->batalha, -1);
     if (jogo->acao.nome_inimigo) jogo_registrar_log(jogo,jogo->acao.nome_inimigo);
     atualizar_estado_apos_acao(jogo);
     return 1;
+}
+
+const Estatisticas *jogo_obter_estatisticas(const Jogo *jogo) {
+    return jogo ? &jogo->estatisticas : NULL;
 }
 
 int jogo_escolher_acao_automatica(const Jogo* jogo) {

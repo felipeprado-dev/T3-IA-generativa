@@ -5,6 +5,7 @@
 #include "baralho.h"
 #include "carta.h"
 #include "efeitos.h"
+#include "estatisticas.h"
 #include "nivel.h"
 
 #define POR_CLASSE 5
@@ -42,6 +43,7 @@ typedef struct {
     char log[JOGO_MAX_LOG][JOGO_TAM_LOG];
     int qtd_log;
     int novos_logs;
+    Estatisticas estatisticas;
 } Jogo;
 
 /* Inicializa cartas, aliados, baralhos e o primeiro combate.
@@ -115,6 +117,9 @@ int jogo_executar_turno_inimigo(Jogo* jogo);
 
 /* Escolhe automaticamente a primeira carta de ataque na mao ou ACAO_ROTACIONAR. */
 int jogo_escolher_acao_automatica(const Jogo* jogo);
+
+/* Contagem da campanha atual (turnos, dano, cura e dano por heroi). Zerada ao iniciar campanha. */
+const Estatisticas *jogo_obter_estatisticas(const Jogo *jogo);
 
 /* Registra uma mensagem no historico de log do jogo. */
 void jogo_registrar_log(Jogo* jogo, const char* mensagem);

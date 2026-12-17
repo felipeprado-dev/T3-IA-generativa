@@ -17,17 +17,17 @@ endif
 
 ifeq ($(shell echo "sh"),sh)
 	MKDIR_BUILD = mkdir -p build
-	RM_CLEAN = rm -rf build jogo.exe test_batalha.exe test_baralho.exe test_personagem.exe test_turno.exe test_equipe.exe test_efeitos.exe simular.exe test_interface.exe
+	RM_CLEAN = rm -rf build jogo.exe test_batalha.exe test_baralho.exe test_personagem.exe test_turno.exe test_equipe.exe test_efeitos.exe simular.exe test_interface.exe test_estatisticas.exe
 	RUN_JOGO = ./jogo.exe
 	RUN_TESTS = ./test_personagem.exe && ./test_turno.exe && ./test_batalha.exe && ./test_baralho.exe
 else
 	MKDIR_BUILD = if not exist build mkdir build
-	RM_CLEAN = if exist build rmdir /s /q build & if exist test_interface.exe del /q test_interface.exe & if exist simular.exe del /q simular.exe & if exist test_efeitos.exe del /q test_efeitos.exe & if exist test_equipe.exe del /q test_equipe.exe & if exist jogo.exe del /q jogo.exe & if exist test_batalha.exe del /q test_batalha.exe & if exist test_baralho.exe del /q test_baralho.exe & if exist test_personagem.exe del /q test_personagem.exe & if exist test_turno.exe del /q test_turno.exe
+	RM_CLEAN = if exist build rmdir /s /q build & if exist test_interface.exe del /q test_interface.exe & if exist simular.exe del /q simular.exe & if exist test_estatisticas.exe del /q test_estatisticas.exe & if exist test_efeitos.exe del /q test_efeitos.exe & if exist test_equipe.exe del /q test_equipe.exe & if exist jogo.exe del /q jogo.exe & if exist test_batalha.exe del /q test_batalha.exe & if exist test_baralho.exe del /q test_baralho.exe & if exist test_personagem.exe del /q test_personagem.exe & if exist test_turno.exe del /q test_turno.exe
 	RUN_JOGO = .\jogo.exe
 	RUN_TESTS = .\test_personagem.exe && .\test_turno.exe && .\test_batalha.exe && .\test_baralho.exe
 endif
 
-OBJS = build/personagem.o build/turno.o build/main.o build/carta.o build/batalha.o build/baralho.o build/jogo.o build/interface.o build/efeitos.o build/animacao.o build/nivel.o build/audio.o
+OBJS = build/personagem.o build/turno.o build/main.o build/carta.o build/batalha.o build/baralho.o build/jogo.o build/interface.o build/efeitos.o build/animacao.o build/nivel.o build/audio.o build/estatisticas.o
 
 .PHONY: all run test clean
 
@@ -69,8 +69,8 @@ test_batalha.exe: tests/test_batalha.c build/batalha.o build/personagem.o build/
 test_baralho.exe: tests/test_baralho.c build/baralho.o
 	$(CC) $(CFLAGS) tests/test_baralho.c build/baralho.o -o test_baralho.exe
 
-test: test_caminhos.exe test_campanha.exe test_efeitos.exe test_equipe.exe test_personagem.exe test_turno.exe test_batalha.exe test_baralho.exe
-	$(RUN_TESTS) && ./test_equipe.exe && ./test_efeitos.exe && ./test_campanha.exe && ./test_caminhos.exe
+test: test_estatisticas.exe test_caminhos.exe test_campanha.exe test_efeitos.exe test_equipe.exe test_personagem.exe test_turno.exe test_batalha.exe test_baralho.exe
+	$(RUN_TESTS) && ./test_equipe.exe && ./test_efeitos.exe && ./test_campanha.exe && ./test_caminhos.exe && ./test_estatisticas.exe
 
 build/baralho.o: src/baralho.c src/baralho.h | build
 	$(CC) $(CFLAGS) -c src/baralho.c -o build/baralho.o
@@ -83,7 +83,7 @@ run: jogo.exe
 
 clean:
 	$(RM_CLEAN)
-test_equipe.exe: tests/test_equipe.c build/nivel.o build/efeitos.o build/jogo.o build/batalha.o build/turno.o build/baralho.o build/personagem.o build/carta.o
+test_equipe.exe: tests/test_equipe.c build/nivel.o build/efeitos.o build/estatisticas.o build/jogo.o build/batalha.o build/turno.o build/baralho.o build/personagem.o build/carta.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 
@@ -96,16 +96,19 @@ build/animacao.o: src/animacao.c src/animacao.h src/efeitos.h src/personagem.h s
 
 build/jogo.o build/interface.o build/main.o: src/efeitos.h
 build/interface.o: src/animacao.h
-test_efeitos.exe: tests/test_efeitos.c build/nivel.o build/efeitos.o build/jogo.o build/batalha.o build/turno.o build/baralho.o build/personagem.o build/carta.o
+test_efeitos.exe: tests/test_efeitos.c build/nivel.o build/efeitos.o build/estatisticas.o build/jogo.o build/batalha.o build/turno.o build/baralho.o build/personagem.o build/carta.o
 	$(CC) $(CFLAGS) $^ -o $@
 
-simular.exe: tests/simular.c build/nivel.o build/efeitos.o build/jogo.o build/batalha.o build/turno.o build/baralho.o build/personagem.o build/carta.o
+simular.exe: tests/simular.c build/nivel.o build/efeitos.o build/estatisticas.o build/jogo.o build/batalha.o build/turno.o build/baralho.o build/personagem.o build/carta.o
 	$(CC) $(CFLAGS) $^ -o $@
 
 # Teste gráfico opcional, executado em janela oculta. Gera três capturas na raiz.
 test_interface.exe: tests/test_interface.c src/interface.c src/interface.h $(filter-out build/interface.o build/main.o,$(OBJS))
 	$(CC) $(CFLAGS) tests/test_interface.c $(filter-out build/interface.o build/main.o,$(OBJS)) -o $@ $(LDFLAGS) $(LDLIBS)
 
+
+build/estatisticas.o: src/estatisticas.c src/estatisticas.h src/batalha.h src/personagem.h | build
+	$(CC) $(CFLAGS) -c $< -o $@
 
 build/audio.o: src/audio.c src/audio.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
@@ -114,6 +117,9 @@ build/nivel.o: src/nivel.c src/nivel.h src/personagem.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(OBJS): $(wildcard src/*.h)
+test_estatisticas.exe: tests/test_estatisticas.c $(filter-out build/interface.o build/main.o build/animacao.o build/audio.o,$(OBJS))
+	$(CC) $(CFLAGS) $^ -o $@
+
 test_campanha.exe: tests/test_campanha.c $(filter-out build/interface.o build/main.o build/animacao.o build/audio.o,$(OBJS))
 	$(CC) $(CFLAGS) $^ -o $@
 
