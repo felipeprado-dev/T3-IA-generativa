@@ -1,5 +1,6 @@
 #include "interface.h"
 #include "animacao.h"
+#include "audio.h"
 #include <math.h>
 #include <raylib.h>
 #include <stdio.h>
@@ -136,11 +137,13 @@ int interface_inicializar(Jogo *jogo){
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
     if (!carregar_sprites()) { CloseWindow(); return 0; }
+    audio_inicializar();
     return 1;
 }
 
 void interface_finalizar(Jogo *jogo){
     descarregar_sprites();
+    audio_finalizar();
     jogo_finalizar(jogo);
     CloseWindow();
     return;
@@ -425,6 +428,31 @@ static Rectangle area_carta(int i) {
     return (Rectangle){390+176*i,520,148,184};
 }
 
+typedef struct { int jogadores[MAX_JOGADORES]; int inimigos[MAX_INIMIGOS]; } Vidas;
+
+static Vidas guardar_vidas(const Jogo *j) {
+    Vidas v;
+    for (int i = 0; i < MAX_JOGADORES; i++) v.jogadores[i] = j->batalha.jogadores[i].vida;
+    for (int i = 0; i < MAX_INIMIGOS; i++) v.inimigos[i] = j->batalha.inimigos[i].vida;
+    return v;
+}
+
+/* Compara a vida antes e depois da jogada para escolher o som. */
+static void sons_da_jogada(const Jogo *j, Vidas antes) {
+    Vidas depois = guardar_vidas(j);
+    bool dano = false, cura = false;
+    for (int i = 0; i < MAX_JOGADORES; i++) {
+        if (depois.jogadores[i] < antes.jogadores[i]) dano = true;
+        if (depois.jogadores[i] > antes.jogadores[i]) cura = true;
+    }
+    for (int i = 0; i < MAX_INIMIGOS; i++) {
+        if (depois.inimigos[i] < antes.inimigos[i]) dano = true;
+        if (depois.inimigos[i] > antes.inimigos[i]) cura = true;
+    }
+    if (dano) audio_tocar(SOM_DANO);
+    if (cura) audio_tocar(SOM_CURA);
+}
+
 static void entrada(Jogo *j, Painel *ui) {
     int ids[CARTAS_MAO];
     int n=jogo_obter_mao_atual(j,ids);
@@ -445,7 +473,11 @@ static void entrada(Jogo *j, Painel *ui) {
     for (int i = 0; i < total; i++) {
         const Personagem *p = lado_aliado ? &j->batalha.jogadores[i] : &j->batalha.inimigos[i];
         if (!alvo_valido_carta(c, atual, p)) continue;
-        if (mouse_sobre_personagem(j, p) && jogo_usar_no_alvo(j, ui->selecionada, i)) {
+        if (!mouse_sobre_personagem(j, p)) continue;
+        Vidas antes = guardar_vidas(j);
+        if (jogo_usar_no_alvo(j, ui->selecionada, i)) {
+            audio_tocar(SOM_CARTA);
+            sons_da_jogada(j, antes);
             ui->selecionada = 0;
             ui->restante = DURACAO;
             return;
@@ -800,20 +832,31 @@ static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
 
 typedef enum { PAUSA_NENHUMA, PAUSA_CONTINUAR, PAUSA_MENU, PAUSA_SAIR } AcaoPausa;
 
+static void controle_volume(int y) {
+    int nivel = (int)roundf(audio_volume() * 10.0f);
+    if (botao_menu((Rectangle){459,y,64,58},"-",false) && nivel > 0) nivel--;
+    if (botao_menu((Rectangle){757,y,64,58},"+",false) && nivel < 10) nivel++;
+    audio_definir_volume(nivel / 10.0f);
+    centro("Volume",640,y+4,18,bronze);
+    for (int i = 0; i < 10; i++)
+        DrawRectangle(546 + i * 19, y + 32, 13, 14, i < nivel ? ouro : (Color){59,54,54,255});
+}
+
 static AcaoPausa menu_pausa(void) {
     DrawRectangle(0,0,WINDOW_WIDTH,WINDOW_HEIGHT,(Color){9,12,22,184});
-    moldura((Rectangle){405,162,470,396},noite,ouro);
-    centro("M A N J U B A",640,186,16,bronze);
-    centro("Jogo pausado",640,210,36,ouro);
+    moldura((Rectangle){405,132,470,486},noite,ouro);
+    centro("M A N J U B A",640,156,16,bronze);
+    centro("Jogo pausado",640,180,36,ouro);
     for(int d=-1;d<=1;d+=2) {
-        DrawRectangle(d<0?478:692,260,110,2,bronze);
-        DrawRectangle(d<0?588:658,260,34,2,ouro);
+        DrawRectangle(d<0?478:692,230,110,2,bronze);
+        DrawRectangle(d<0?588:658,230,34,2,ouro);
     }
-    DrawRectanglePro((Rectangle){640,261,12,12},(Vector2){6,6},45,ouro);
-    if(botao_menu((Rectangle){459,288,362,64},"Continuar",true)) return PAUSA_CONTINUAR;
-    if(botao_menu((Rectangle){459,366,362,58},"Voltar ao menu",false)) return PAUSA_MENU;
-    if(botao_menu((Rectangle){459,438,362,58},"Sair",false)) return PAUSA_SAIR;
-    centro("Pressione Esc para continuar",640,516,16,LIGHTGRAY);
+    DrawRectanglePro((Rectangle){640,231,12,12},(Vector2){6,6},45,ouro);
+    if(botao_menu((Rectangle){459,258,362,64},"Continuar",true)) return PAUSA_CONTINUAR;
+    if(botao_menu((Rectangle){459,336,362,58},"Voltar ao menu",false)) return PAUSA_MENU;
+    if(botao_menu((Rectangle){459,408,362,58},"Sair",false)) return PAUSA_SAIR;
+    controle_volume(486);
+    centro("Pressione Esc para continuar",640,578,16,LIGHTGRAY);
     return PAUSA_NENHUMA;
 }
 
@@ -909,6 +952,7 @@ void loop_jogo(Jogo *jogo,bool teste){
     (void)mapa;
     (void)acampamento;
     while (tela!=SAIR && !WindowShouldClose()){
+        audio_atualizar();
         bool em_fade = transicao.fase != 0;
         if (!em_fade && IsKeyPressed(KEY_ESCAPE)) {
             if (!pausado && (tela == INSTRUCOES || tela == EQUIPE)) {
@@ -961,9 +1005,13 @@ void loop_jogo(Jogo *jogo,bool teste){
                     if (jogo_eh_turno_jogador(jogo)) entrada(jogo,&ui);
                     else {
                         timer+=GetFrameTime();
-                        if (timer>=0.40f && jogo_executar_turno_inimigo(jogo)) {
-                            ui.restante=DURACAO;
-                            timer=0;
+                        if (timer>=0.40f) {
+                            Vidas antes = guardar_vidas(jogo);
+                            if (jogo_executar_turno_inimigo(jogo)) {
+                                sons_da_jogada(jogo, antes);
+                                ui.restante=DURACAO;
+                                timer=0;
+                            }
                         }
                     }
                 }
@@ -1040,6 +1088,7 @@ void loop_jogo(Jogo *jogo,bool teste){
                             break;
                         case TRANSICAO_RESULTADO:
                             mostrando_resultado = true;
+                            if (jogo_obter_estado(jogo) != JOGO_DERROTA) audio_tocar(SOM_VITORIA);
                             break;
                         case TRANSICAO_FIM_PARTIDA:
                             aplicar_acao_pausa(PAUSA_MENU, jogo, &tela, &pausado, &ui, &escolha, &timer);

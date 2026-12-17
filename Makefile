@@ -27,7 +27,7 @@ else
 	RUN_TESTS = .\test_personagem.exe && .\test_turno.exe && .\test_batalha.exe && .\test_baralho.exe
 endif
 
-OBJS = build/personagem.o build/turno.o build/main.o build/carta.o build/batalha.o build/baralho.o build/jogo.o build/interface.o build/efeitos.o build/animacao.o build/nivel.o
+OBJS = build/personagem.o build/turno.o build/main.o build/carta.o build/batalha.o build/baralho.o build/jogo.o build/interface.o build/efeitos.o build/animacao.o build/nivel.o build/audio.o
 
 .PHONY: all run test clean
 
@@ -107,16 +107,19 @@ test_interface.exe: tests/test_interface.c src/interface.c src/interface.h $(fil
 	$(CC) $(CFLAGS) tests/test_interface.c $(filter-out build/interface.o build/main.o,$(OBJS)) -o $@ $(LDFLAGS) $(LDLIBS)
 
 
+build/audio.o: src/audio.c src/audio.h | build
+	$(CC) $(CFLAGS) -c $< -o $@
+
 build/nivel.o: src/nivel.c src/nivel.h src/personagem.h | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(OBJS): $(wildcard src/*.h)
-test_campanha.exe: tests/test_campanha.c $(filter-out build/interface.o build/main.o build/animacao.o,$(OBJS))
+test_campanha.exe: tests/test_campanha.c $(filter-out build/interface.o build/main.o build/animacao.o build/audio.o,$(OBJS))
 	$(CC) $(CFLAGS) $^ -o $@
 
 
-test_caminhos.exe: tests/test_caminhos.c $(filter-out build/interface.o build/main.o build/animacao.o,$(OBJS))
+test_caminhos.exe: tests/test_caminhos.c $(filter-out build/interface.o build/main.o build/animacao.o build/audio.o,$(OBJS))
 	$(CC) $(CFLAGS) $^ -o $@
 
-simular_caminhos.exe: tests/simular_caminhos.c $(filter-out build/interface.o build/main.o build/animacao.o,$(OBJS))
+simular_caminhos.exe: tests/simular_caminhos.c $(filter-out build/interface.o build/main.o build/animacao.o build/audio.o,$(OBJS))
 	$(CC) $(CFLAGS) $^ -o $@
