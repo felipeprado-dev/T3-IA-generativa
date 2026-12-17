@@ -68,7 +68,7 @@ static void contagem_no_jogo(void) {
     srand(17);
     assert(jogo_inicializar_campanha(&j, &e));
     const Estatisticas *s = jogo_obter_estatisticas(&j);
-    assert(s->turnos == 0 && s->dano_total == 0 && s->cura_total == 0);
+    assert(s->turnos == 0 && s->dano_total == 0 && s->cura_total == 0 && s->fases == 0);
     assert(jogo_entrar_nivel(&j, CLAREIRA));
 
     int dano_visto = 0, turnos_vistos = 0;
@@ -84,7 +84,7 @@ static void contagem_no_jogo(void) {
         if (antes > depois) dano_visto += antes - depois;
         assert(s->turnos == turnos_vistos && s->dano_total == dano_visto);
     }
-    assert(j.estado == JOGO_VITORIA_COMBATE);
+    assert(j.estado == JOGO_VITORIA_COMBATE && s->fases == 1);
     int soma = s->dano_heroi[0] + s->dano_heroi[1] + s->dano_heroi[2];
     assert(soma > 0 && soma <= s->dano_total);
     int m = estatisticas_melhor_heroi(s);
@@ -94,7 +94,7 @@ static void contagem_no_jogo(void) {
     jogo_finalizar(&j);
     assert(jogo_inicializar_campanha(&j, &e));
     s = jogo_obter_estatisticas(&j);
-    assert(s->turnos == 0 && s->dano_total == 0 && s->cura_total == 0);
+    assert(s->turnos == 0 && s->dano_total == 0 && s->cura_total == 0 && s->fases == 0);
     for (int i = 0; i < 3; i++) assert(s->dano_heroi[i] == 0);
     jogo_finalizar(&j);
 }
@@ -128,6 +128,6 @@ int main(void) {
     contagem_manual();
     contagem_no_jogo();
     cura_no_jogo();
-    printf("Estatisticas: turnos, dano, cura, melhor heroi e reinicio OK\n");
+    printf("Estatisticas: turnos, dano, cura, fases, melhor heroi e reinicio OK\n");
     return 0;
 }

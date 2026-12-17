@@ -39,6 +39,7 @@ static void atualizar_estado_apos_acao(Jogo* jogo) {
         jogo->estado = JOGO_DERROTA;
         jogo_registrar_log(jogo, "DERROTA!");
     } else if (fim == VITORIA) {
+        jogo->estatisticas.fases++;
         if (jogo_eh_chefe(jogo)) {
             jogo->estado = JOGO_VITORIA;
             jogo_registrar_log(jogo, "VITORIA FINAL!");

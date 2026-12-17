@@ -1,6 +1,7 @@
 #include "interface.h"
 #include "animacao.h"
 #include "audio.h"
+#include "recorde.h"
 #include <math.h>
 #include <raylib.h>
 #include <stdio.h>
@@ -9,6 +10,8 @@
 #include <time.h>
 
 static Sprites sprites;
+static Recorde recorde;
+static bool bateu_recorde = false;
 
 /* As folhas agrupam artes. O recorte acontece uma vez ao abrir a janela. */
 static Texture2D recorte(Image folha, Rectangle area, bool espelhar) {
@@ -138,6 +141,7 @@ int interface_inicializar(Jogo *jogo){
     SetTargetFPS(60);
     if (!carregar_sprites()) { CloseWindow(); return 0; }
     audio_inicializar();
+    recorde_carregar(RECORDE_ARQUIVO, &recorde);
     return 1;
 }
 
@@ -619,19 +623,21 @@ static void linha_resumo(const char *rotulo, const char *valor, int y) {
 /* Fim da campanha: só mostra a contagem que a lógica guardou. */
 static void tela_final(const Jogo *j, bool derrota) {
     const Estatisticas *s = jogo_obter_estatisticas(j);
-    moldura((Rectangle){370,130,540,460},noite,ouro);
-    centro(derrota ? "Derrota" : "Vitória!",640,158,46,ouro);
-    centro("Resumo da campanha",640,222,18,LIGHTGRAY);
-    linha_resumo("Turnos jogados",TextFormat("%d",s->turnos),270);
-    linha_resumo("Dano causado",TextFormat("%d",s->dano_total),320);
-    linha_resumo("Cura total",TextFormat("%d",s->cura_total),370);
+    moldura((Rectangle){370,110,540,500},noite,ouro);
+    centro(derrota ? "Derrota" : "Vitória!",640,134,46,ouro);
+    centro("Resumo da campanha",640,196,18,LIGHTGRAY);
+    linha_resumo("Fases vencidas",TextFormat("%d / %d",s->fases,RECORDE_MAX_FASES),236);
+    linha_resumo("Turnos jogados",TextFormat("%d",s->turnos),284);
+    linha_resumo("Dano causado",TextFormat("%d",s->dano_total),332);
+    linha_resumo("Cura total",TextFormat("%d",s->cura_total),380);
     int m = estatisticas_melhor_heroi(s);
-    linha_resumo("Mais dano",m < 0 ? "-" : j->batalha.jogadores[m].nome,420);
+    linha_resumo("Mais dano",m < 0 ? "-" : j->batalha.jogadores[m].nome,428);
     if (m >= 0) {
         const char *det = TextFormat("%d de dano", s->dano_heroi[m]);
-        desenhar_texto(det,850-medir_texto(det,18),458,18,LIGHTGRAY);
+        desenhar_texto(det,850-medir_texto(det,18),466,18,LIGHTGRAY);
     }
-    centro("Clique para voltar ao menu",640,528,23,WHITE);
+    if (bateu_recorde) centro("Novo recorde!",640,506,26,ouro);
+    centro("Clique para voltar ao menu",640,556,23,WHITE);
 }
 
 static void titulo(void) {
@@ -700,6 +706,11 @@ static Tela menu_inicial(Tela tela) {
         if(botao_menu((Rectangle){104,331,362,72},"Jogar",true)) return EQUIPE;
         if(botao_menu((Rectangle){104,422,362,60},"Como jogar",false)) return INSTRUCOES;
         if(botao_menu((Rectangle){104,501,362,60},"Sair",false)) return SAIR;
+        const char *txt = recorde.fases == 0 ? "Sem recorde ainda" :
+            recorde.fases == RECORDE_MAX_FASES ?
+                TextFormat("Recorde: campanha completa em %d turnos", recorde.turnos) :
+                TextFormat("Recorde: %d de %d fases em %d turnos", recorde.fases, RECORDE_MAX_FASES, recorde.turnos);
+        texto_curto(txt,285,598,20,420,recorde.fases ? ouro : LIGHTGRAY);
     }
     return tela;
 }
@@ -1116,6 +1127,11 @@ void loop_jogo(Jogo *jogo,bool teste){
                             break;
                         case TRANSICAO_RESULTADO:
                             mostrando_resultado = true;
+                            if (jogo_obter_estado(jogo) != JOGO_VITORIA_COMBATE) {
+                                const Estatisticas *s = jogo_obter_estatisticas(jogo);
+                                bateu_recorde = recorde_registrar(RECORDE_ARQUIVO, (Recorde){s->fases, s->turnos});
+                                recorde_carregar(RECORDE_ARQUIVO, &recorde);
+                            }
                             if (jogo_obter_estado(jogo) != JOGO_DERROTA) audio_tocar(SOM_VITORIA);
                             break;
                         case TRANSICAO_FIM_PARTIDA:

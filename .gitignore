@@ -53,3 +53,7 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Recorde local do jogo
+recorde.txt
+recorde_teste*.txt

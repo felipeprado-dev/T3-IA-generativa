@@ -5,6 +5,7 @@
 
 /* Contagem da campanha. Só lógica: a interface apenas lê. */
 typedef struct {
+    int fases;                        // combates vencidos na campanha
     int turnos;                       // jogadas dos heróis (carta ou rotação)
     int dano_total;                   // vida perdida pelos inimigos, inclusive veneno e fogo
     int cura_total;                   // vida recuperada pelos heróis em combate
