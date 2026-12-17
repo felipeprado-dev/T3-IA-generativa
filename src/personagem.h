@@ -19,6 +19,10 @@ typedef struct Personagem {
     TipoInimigo especie;
     int passo;
     const char *intencao;
+    int alvo_previsto;
+    int dano_previsto;
+    int area_prevista;
+    int dano_base;
     int status[TOTAL_EFEITOS]; // turnos, cargas ou pontos de escudo
     ClasseHeroi classe;
     char nome[50];

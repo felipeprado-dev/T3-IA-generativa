@@ -34,12 +34,14 @@ int main(void) {
     assert(q->vida==35 && p->vida==87 && !p->status[CARGA]);
     reiniciar();
     usar(a,VENENOSA,p); usar(a,VENENOSA,p); usar(a,CHUVA,p);
-    assert(p->vida==137 && p->status[VENENO]==3 && q->vida==34);
+    assert(p->vida==137 && p->status[VENENO]==TETO_VENENO && q->vida==34);
     usar(m,BOLA_FOGO,p); usar(a,MARCAR,p); usar(g,QUEBRA,p);
     int vida=p->vida;
     agir(0); agir(0); agir(0);
-    assert(p->vida==vida-17 && !p->status[FOGO] && !p->status[VENENO]);
+    assert(p->vida==vida-17 && !p->status[FOGO] && p->status[VENENO]==2);
     assert(p->status[VULNERAVEL]==2);
+    agir(0); agir(0);
+    assert(p->vida==vida-23 && !p->status[VENENO]);
     reiniciar();
     usar(g,ESPADADA,p); usar(m,PRISAO,p); usar(m,NEVASCA,p);
     assert(p->vida==130 && q->vida==34);
@@ -52,9 +54,11 @@ int main(void) {
     for(int i=0;i<3;i++) { usar(m,PRISAO,p); assert(!p->status[GELO]); agir(1); }
     assert(!p->status[IMUNE]);
     reiniciar();
-    usar(g,FORTALEZA,g); usar(g,FORTALEZA,g); usar(g,TERREMOTO,p);
-    agir(0); assert(g->vida==75 && g->status[ESCUDO]==3);
-    agir(0); assert(g->vida==68 && !g->status[ESCUDO]);
+    usar(g,FORTALEZA,g); assert(g->status[ESCUDO]==8);
+    usar(g,FORTALEZA,g); assert(g->status[ESCUDO]==TETO_ESCUDO);
+    usar(g,TERREMOTO,p);
+    agir(0); assert(g->vida==75 && g->status[ESCUDO]==7);
+    agir(0); assert(g->vida==72 && !g->status[ESCUDO]);
     a->vida=40;
     usar(a,INSTINTO_SELVAGEM,a); usar(a,CHUVA,p); usar(a,FLECHADA,p);
     assert(a->vida==48 && p->vida==131 && !a->status[INSTINTO]);
@@ -102,7 +106,59 @@ int main(void) {
     executar_plano(&j.acao,&j.batalha,g,18);
     assert(g->vida==16 && g->status[ESCUDO]==5 && a->vida==54 && m->vida==44);
     assert(p->passo==0 && !p->status[FRAQUEZA]);
+
+    // Acúmulo com teto em trios e combinações repetidas
+    reiniciar();
+    usar(m,BOLA_FOGO,p); usar(m,BOLA_FOGO,p); usar(m,BOLA_FOGO,p);
+    assert(p->status[FOGO]==TETO_FOGO);
+    usar(g,ESPADADA,p); usar(g,ESPADADA,p); usar(g,ESPADADA,p);
+    assert(p->status[SANGUE]==TETO_SANGUE);
+    usar(g,QUEBRA,p); usar(g,QUEBRA,p); usar(g,QUEBRA,p);
+    assert(p->status[VULNERAVEL]==TETO_VULNERAVEL);
+    usar(g,TERREMOTO,p); usar(g,TERREMOTO,p); usar(g,TERREMOTO,p); usar(g,TERREMOTO,p);
+    assert(p->status[FRAQUEZA]==TETO_FRAQUEZA);
+    reiniciar();
+    usar(a,MARCAR,p); usar(a,MARCAR,p); usar(a,MARCAR,p);
+    assert(p->status[MARCA]==TETO_MARCA);
+    int v_antes = p->vida;
+    usar(a,FLECHADA,p);
+    assert(p->vida==v_antes-21 && p->status[MARCA]==1);
+    usar(a,FLECHADA,p);
+    assert(p->vida==v_antes-42 && p->status[MARCA]==0);
+    usar(m,RELAMPAGO,p);
+    assert(q->vida==40 && p->status[CARGA]==1);
+    usar(m,RELAMPAGO,p);
+    assert(q->vida==35 && p->status[CARGA]==1);
+    usar(a,FLECHADA,p);
+    assert(q->vida==30 && p->status[CARGA]==0);
+
+    // Intenção determinística: dano exato, FRAQUEZA, preservação no GELO e redirecionamento
+    assert(jogo_iniciar_combate(&j,1));
+    g->vida=75; a->vida=60; m->vida=50;
+    assert(!p->area_prevista && p->dano_previsto==10 && p->alvo_previsto>=0 && p->alvo_previsto<3);
+    assert(!q->area_prevista && q->dano_previsto==6 && q->alvo_previsto>=0 && q->alvo_previsto<3);
+    assert((q+1)->area_prevista && (q+1)->dano_previsto==3 && (q+1)->alvo_previsto==-1);
+    int alvo_lanceiro = q->alvo_previsto;
+    usar(g,TERREMOTO,p);
+    assert(q->dano_previsto==3 && q->alvo_previsto==alvo_lanceiro);
+    assert((q+1)->dano_previsto==1 && (q+1)->area_prevista);
+    usar(m,PRISAO,q);
+    j.acao=(Acao){.ator=q};
+    executar_plano(&j.acao,&j.batalha,NULL,10);
+    assert(!j.acao.nome_inimigo && q->passo==0 && !strcmp(q->intencao,"Finta"));
+    assert(q->alvo_previsto==alvo_lanceiro && q->dano_previsto==3);
+    int vida_alvo = j.batalha.jogadores[alvo_lanceiro].vida;
+    executar_plano(&j.acao,&j.batalha,NULL,10);
+    assert(j.batalha.jogadores[alvo_lanceiro].vida == vida_alvo - 3);
+    assert(!strcmp(q->intencao,"Estocada") && q->dano_previsto==14 && q->alvo_previsto>=0);
+    int morto = q->alvo_previsto;
+    j.batalha.jogadores[morto].vida = 0;
+    j.batalha.jogadores[morto].vivo = 0;
+    j.acao=(Acao){.ator=p};
+    executar_plano(&j.acao,&j.batalha,NULL,10);
+    assert(q->alvo_previsto>=0 && q->alvo_previsto!=morto && j.batalha.jogadores[q->alvo_previsto].vivo);
+
     jogo_finalizar(&j);
-    puts("Inimigos: ciclos, gelo, ataque de area e escudos OK");
-    puts("15 cartas, combos, imunidade, alvos e turnos: OK");
+    puts("Inimigos: intencao deterministica, ciclos, gelo, area e escudos OK");
+    puts("15 cartas, acumulo com teto, combos, imunidade, alvos e turnos: OK");
 }
