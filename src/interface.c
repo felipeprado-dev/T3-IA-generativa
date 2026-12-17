@@ -198,12 +198,9 @@ static void moldura(Rectangle r, Color fundo, Color borda) {
     DrawRectangleRec(r,fundo);
     DrawRectangleLinesEx(r,3,(Color){15,14,21,255});
     DrawRectangleLinesEx((Rectangle){r.x+3,r.y+3,r.width-6,r.height-6},2,borda);
-    for(int i=0;i<4;i++) {
-        int x=r.x+((i&1)?r.width-5:4), y=r.y+((i&2)?r.height-5:4);
-        DrawRectangle(x-4,y-4,9,9,bronze);
-        DrawRectangle(x-2,y-2,5,5,ouro);
-    }
 }
+
+static bool interacao_bloqueada = false;
 
 typedef struct {
     int selecionada;
@@ -215,10 +212,14 @@ static float progresso(const Painel *ui) {
 }
 
 static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sprite,
-                                 int vez, const Painel *ui, bool valido, bool mundo) {
+                                 int vez, const Painel *ui, bool valido, bool esmaecido, bool mundo) {
     Rectangle r=retrato(j,p);
     int x=r.x, y=r.y, tam=r.width;
     int px = p->jogavel ? x-188 : x+tam+4, py = y+tam/2-36;
+    Rectangle barra = {px, py, 184, 73};
+    Vector2 mouse = GetMousePosition();
+    bool sobre = valido && !interacao_bloqueada &&
+                 (CheckCollisionPointRec(mouse, r) || CheckCollisionPointRec(mouse, barra));
     float t=progresso(ui);
     float vidaExibida=p->vida;
     const Acao *a=&j->acao;
@@ -244,13 +245,28 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
         DrawEllipse(r.x+tam/2,chao,tam*0.40f,10,(Color){13,18,14,140});
         DrawEllipse(r.x+tam/2,chao-2,tam*0.30f,5,(Color){9,12,9,170});
         desenhar_textura_em(sprite,r,vidaExibida>0 ? WHITE : DARKGRAY);
-        if (valido) DrawRectangleLinesEx(r,CheckCollisionPointRec(GetMousePosition(),r)?8:4,ouro);
+        if (sobre) {
+            Color principal = p->jogavel ? (Color){126,214,152,255} : (Color){218,58,64,255};
+            Color nucleo = p->jogavel ? (Color){194,245,206,255} : (Color){255,118,118,255};
+            Color ponta = p->jogavel ? (Color){82,158,108,225} : (Color){150,32,38,225};
+            int cx = ((int)(r.x + tam * 0.5f) / 4) * 4;
+            int fy = ((chao + 6) / 4) * 4;
+            int hw = ((int)(tam * 0.30f) / 4) * 4;
+            int hi = ((hw / 2) / 4) * 4;
+            DrawRectangle(cx - hw + 4, fy + 4, 2 * hw - 8, 4, (Color){18, 8, 12, 175});
+            DrawRectangle(cx - hw + 4, fy, 2 * hw - 8, 4, principal);
+            DrawRectangle(cx - hi, fy, 2 * hi, 4, nucleo);
+            DrawRectangle(cx - hw, fy - 4, 4, 4, ponta);
+            DrawRectangle(cx + hw - 4, fy - 4, 4, 4, ponta);
+        }
         float gelo=ui->restante>0 && a->habilidade==PRISAO && a->eventos[0].alvo==p ?
             fminf(1,fmaxf(0,(t-0.28f)*2.6f)) : 1;
         mostrar_condicoes(p,r,px,py+74,vidaExibida,gelo,true);
         return;
     }
-    moldura((Rectangle){px,py,184,73},noite,vez ? ouro : bronze);
+    Color borda = sobre ? (p->jogavel ? (Color){126,214,152,255} : (Color){218,58,64,255}) :
+                  (vez ? ouro : bronze);
+    moldura(barra,noite,borda);
     int size=18;
     while(size>10 && medir_texto(p->nome,size)>158) size--;
     centro(p->nome,px+92,py+11,size,vez ? ouro : RAYWHITE);
@@ -271,12 +287,25 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
         texto_curto(TextFormat("A seguir: %s",p->intencao),px+92,py-21,15,172,ouro);
     }
     if (vez) {
-        if (p->jogavel && !p->caminho) centro("V E Z",px+92,py-20,16,ouro);
+        if (p->jogavel && !p->caminho) {
+            DrawRectangle(px,py-24,184,24,noite);
+            centro("V E Z",px+92,py-20,16,ouro);
+        }
         DrawRectangle(px+56,py+69,72,4,ouro);
     }
+    if (esmaecido) {
+        Color veu = {6, 9, 18, 128};
+        DrawRectangleRec(barra, veu);
+        if (p->jogavel && (p->caminho != BASE || vez)) DrawRectangle(px, py - 24, 184, 24, veu);
+        if (!p->jogavel && p->vivo && p->intencao) DrawRectangle(px, py - 25, 184, 24, veu);
+        for (int k = 0, nb = 0; k < TOTAL_EFEITOS; k++) {
+            if (p->status[k]) {
+                DrawRectangle(px + 36 * (nb % 5), py + 74 + 24 * (nb / 5), 35, 23, veu);
+                nb++;
+            }
+        }
+    }
 }
-
-static bool interacao_bloqueada = false;
 
 static bool clique(Rectangle r) {
     return !interacao_bloqueada && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(),r);
@@ -439,6 +468,8 @@ static void desenhar_cartas(Jogo *j,const Painel *ui) {
         centro(c.nome,x,r.y+129,tam,ouro);
         const char *tipo=c.tipo=='C' ? "Cura +" : c.area ? "Área " : "Dano ";
         centro(TextFormat("%s%d",tipo,c.efeito),x,r.y+154,16,c.tipo=='C'?cores[ARQUEIRO]:WHITE);
+        if (!interacao_bloqueada && ui->selecionada > 0 && !ativa && !emCima)
+            DrawRectangleRec(r, (Color){6, 9, 18, 110});
     }
     if (detalhe) {
         int offset=jogo_eh_chefe(j)?-238:0;
@@ -464,6 +495,7 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
     int n=jogo_obter_mao_atual(j,ids);
     bool escolher=ui->selecionada>0 && ui->selecionada<=n;
     bool aliado=escolher && ids[ui->selecionada-1]==LUZ;
+    bool foco_alvo = !interacao_bloqueada && escolher && !animando;
     // Primeira passagem em 320x180. Segunda passagem para as legendas e a HUD.
     for (int mundo=1;mundo>=0;mundo--) {
         if (mundo) {
@@ -473,13 +505,20 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
             desenhar_textura_em(j->campanha?sprites.fases[j->nivel]:sprites.clareira,(Rectangle){-6+tremor,-6,1292,732},WHITE);
             DrawRectangle(0,0,1280,720,(Color){11,15,27,38});
         }
-        for(int lado=0;lado<2;lado++) {
-            int total=lado?MAX_JOGADORES:j->batalha.quantidade_inimigos;
-            for(int i=0;i<total;i++) {
-                Personagem *p=lado?&j->batalha.jogadores[i]:&j->batalha.inimigos[i];
-                Texture2D tex=lado?(p->caminho?sprites.formas[p->caminho]:sprites.herois[p->classe]):p->especie==OGRO?sprites.chefe:
-                    p->especie==XAMA?sprites.xama:p->especie==LANCEIRO?sprites.lanceiro:sprites.inimigo;
-                desenhar_personagem(j,p,tex,p==atual,ui,!interacao_bloqueada && escolher && lado==aliado && p->vivo,mundo);
+        int etapas = (mundo && foco_alvo) ? 2 : 1;
+        for (int etapa = 0; etapa < etapas; etapa++) {
+            if (mundo && foco_alvo && etapa == 1)
+                DrawRectangle(0, 0, 1280, 720, (Color){6, 9, 18, 128});
+            for(int lado=0;lado<2;lado++) {
+                int total=lado?MAX_JOGADORES:j->batalha.quantidade_inimigos;
+                for(int i=0;i<total;i++) {
+                    Personagem *p=lado?&j->batalha.jogadores[i]:&j->batalha.inimigos[i];
+                    bool valido = foco_alvo && lado == aliado && p->vivo;
+                    if (mundo && foco_alvo && valido != (etapa == 1)) continue;
+                    Texture2D tex=lado?(p->caminho?sprites.formas[p->caminho]:sprites.herois[p->classe]):p->especie==OGRO?sprites.chefe:
+                        p->especie==XAMA?sprites.xama:p->especie==LANCEIRO?sprites.lanceiro:sprites.inimigo;
+                    desenhar_personagem(j,p,tex,p==atual,ui,valido,foco_alvo && !valido,mundo);
+                }
             }
         }
         if (mundo) {
