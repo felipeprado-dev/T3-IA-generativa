@@ -10,19 +10,33 @@ No Windows, com o GCC e o make do w64devkit no PATH e a raylib instalada em C:/r
     make test
     ./jogo.exe
 
-Para outro local de instalação, use make RAYLIB_PATH=C:/caminho/da/raylib. Mantenha assets ao lado do executável.
+Para outro local de instalação, use make RAYLIB_PATH=C:/caminho/da/raylib. Mantenha assets ao lado do executável. No Linux o mesmo Makefile funciona com a raylib instalada no sistema (testado com a raylib 5.5).
+
+O make test roda todas as suítes automáticas, incluindo a contagem de estatísticas (tests/test_estatisticas.c) e o recorde (tests/test_recorde.c).
 
 O jogo começa no menu. Clique em **Jogar** para criar a equipe, **Como jogar** para consultar os controles ou **Sair** para fechar. Voltar retorna ao menu.
 
 ![Menu inicial](docs/menu.png)
 
-Clique nas setas para alternar classes. Clique no campo para digitar o nome ou use Tab. São aceitos até 12 caracteres por nome. Enter inicia a partida com os três nomes preenchidos. Clique nas cartas para jogar. Esc fecha a janela.
+Clique nas setas para alternar classes. Clique no campo para digitar o nome ou use Tab. São aceitos até 12 caracteres por nome. Enter inicia a partida com os três nomes preenchidos. Esc volta ao menu.
+
+## Controles
+
+| Ação | Mouse | Teclado |
+|---|---|---|
+| Escolher carta | clique na carta | 1, 2 ou 3 |
+| Trocar alvo | passe o mouse sobre o alvo | Tab, setas (Shift+Tab volta) |
+| Confirmar | clique no alvo ou na barra de vida | mesmo número, Enter ou Espaço |
+| Cancelar | botão direito | Esc |
+| Pausar | — | Esc (no mapa, acampamento ou combate) |
+
+O teclado pula personagens derrotados e só funciona no turno do jogador, fora da pausa. O menu de pausa permite continuar, voltar ao menu, sair e ajustar o volume.
 
 A vida inicial é de 75 para o guerreiro, 60 para o arqueiro e 50 para o mago. A iniciativa depende da posição. Cada classe possui cinco cartas embaralhadas por herói. Os valores estão em avaliação. A direção visual B usa pixel art medieval baseada nos personagens originais. As artes foram geradas com IA e integradas pela raylib. O diretório assets/medieval contém o fundo, a folha de personagens e os 15 ícones de cartas. As imagens originais foram preservadas em assets. As molduras e barras de vida são desenhadas em src/interface.c.
 
 ## Combate com efeitos
 
-Passe o mouse sobre uma carta para consultar sua descrição. Ataques individuais e Luz Arcana exigem um segundo clique no alvo ou na barra de vida. O botão direito cancela a seleção. Área e autocura têm efeito imediato.
+Passe o mouse sobre uma carta para consultar sua descrição. Toda carta é confirmada no alvo: ataques individuais em um inimigo, Luz Arcana em um aliado, área em qualquer inimigo e autocura no próprio herói. O botão direito cancela a seleção.
 
 Cada personagem tem contadores próprios. Gelo impede uma ação. O inimigo fica imune a novo congelamento por duas oportunidades de agir, ou três se for o chefe. Durante a imunidade, a carta ainda causa dano. Fogo e veneno agem antes do ataque. Sangramento age depois de um ataque realizado. Os efeitos expiram ao término da fase, mas a vida e os baralhos continuam.
 
@@ -69,3 +83,15 @@ No Windows, depois de compilar, use Testar-Caminhos.cmd ou jogo.exe --acampament
 ![Caminhos do mago](docs/opcoes0.png)
 
 As novas artes de ambientes, personagens e habilidades foram produzidas com IA generativa e integradas em pixel art na raylib.
+
+## Sons
+
+O módulo src/audio.c toca efeitos ao jogar carta, causar ou receber dano, curar e vencer, além de uma música em loop. Os arquivos ficam em assets/sons (carta, dano, cura, vitoria e musica, em .wav, .ogg ou .mp3). Se algum faltar ou estiver corrompido, o jogo segue sem aquele som. Sem placa de som, roda mudo.
+
+Os sons atuais são 8-bit, gerados por código em tools/gerar_sons.py com auxílio de IA. Não há áudio de terceiros. Detalhes em assets/sons/CREDITOS.txt. Para gerar de novo: python3 tools/gerar_sons.py.
+
+## Resumo da campanha e recorde
+
+Ao terminar a campanha, com vitória ou derrota, uma tela mostra fases vencidas, turnos jogados, dano causado, cura total e o herói que causou mais dano. A contagem fica em src/estatisticas.c, separada da interface, e zera a cada campanha nova. Turnos são as jogadas dos heróis. O dano total inclui veneno e fogo. O dano por herói conta só o causado na jogada dele. A cura do acampamento não entra.
+
+O recorde fica em recorde.txt, ao lado do executável, e aparece no menu. Vale a campanha com mais fases vencidas e, no empate, a com menos turnos. Só é gravado se for melhor que o atual. Arquivo ausente ou inválido conta como sem recorde. Sair pela pausa não registra recorde.
