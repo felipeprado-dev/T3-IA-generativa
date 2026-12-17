@@ -211,6 +211,8 @@ static bool interacao_bloqueada = false;
 
 typedef struct {
     int selecionada;
+    int alvo;       // alvo marcado pelo teclado, no lado da carta selecionada (-1 = nenhum)
+    bool teclado;   // o destaque do teclado só aparece depois de usar uma tecla
     float restante;
 } Painel;
 
@@ -457,35 +459,103 @@ static void sons_da_jogada(const Jogo *j, Vidas antes) {
     if (cura) audio_tocar(SOM_CURA);
 }
 
+static const Personagem *alvo_do_lado(const Jogo *j, Carta c, int i) {
+    return c.tipo == 'C' ? &j->batalha.jogadores[i] : &j->batalha.inimigos[i];
+}
+
+static int total_do_lado(const Jogo *j, Carta c) {
+    return c.tipo == 'C' ? MAX_JOGADORES : j->batalha.quantidade_inimigos;
+}
+
+/* Próximo alvo válido a partir de 'de', andando 'passo' (+1 ou -1). Pula derrotados. */
+static int proximo_alvo(const Jogo *j, Carta c, const Personagem *atual, int de, int passo) {
+    int total = total_do_lado(j, c);
+    if (total <= 0) return -1;
+    int i = de;
+    for (int k = 0; k < total; k++) {
+        i = ((i + passo) % total + total) % total;
+        if (alvo_valido_carta(c, atual, alvo_do_lado(j, c, i))) return i;
+    }
+    return -1;
+}
+
+static bool carta_selecionada(Jogo *j, const Painel *ui, Carta *c) {
+    int ids[CARTAS_MAO];
+    int n = jogo_obter_mao_atual(j, ids);
+    Personagem *atual = jogo_personagem_atual(j);
+    if (!atual || ui->selecionada < 1 || ui->selecionada > n) return false;
+    *c = carta_do_heroi(j, atual, ids[ui->selecionada - 1]);
+    return true;
+}
+
+/* Mesmo efeito do clique na carta: seleciona ou desmarca. */
+static void alternar_carta(Jogo *j, Painel *ui, int pos) {
+    ui->selecionada = ui->selecionada == pos ? 0 : pos;
+    Carta c;
+    if (!carta_selecionada(j, ui, &c)) { ui->alvo = -1; return; }
+    Personagem *atual = jogo_personagem_atual(j);
+    if (ui->alvo < 0 || ui->alvo >= total_do_lado(j, c) ||
+        !alvo_valido_carta(c, atual, alvo_do_lado(j, c, ui->alvo)))
+        ui->alvo = proximo_alvo(j, c, atual, -1, 1);
+}
+
+/* Mesmo efeito do clique no alvo: usa a carta selecionada no alvo i. */
+static bool confirmar_alvo(Jogo *j, Painel *ui, int i) {
+    Carta c;
+    if (!carta_selecionada(j, ui, &c)) return false;
+    if (!alvo_valido_carta(c, jogo_personagem_atual(j), alvo_do_lado(j, c, i))) return false;
+    Vidas antes = guardar_vidas(j);
+    if (!jogo_usar_no_alvo(j, ui->selecionada, i)) return false;
+    audio_tocar(SOM_CARTA);
+    sons_da_jogada(j, antes);
+    ui->selecionada = 0;
+    ui->restante = DURACAO;
+    return true;
+}
+
+/* 1, 2, 3 escolhem a carta; repetir o número, Enter ou Espaço confirmam. Tab e setas trocam o alvo. */
+static void entrada_teclado(Jogo *j, Painel *ui, int n) {
+    const int numeros[CARTAS_MAO] = {KEY_ONE, KEY_TWO, KEY_THREE};
+    for (int i = 0; i < n && i < CARTAS_MAO; i++) {
+        if (!IsKeyPressed(numeros[i]) && !IsKeyPressed(KEY_KP_1 + i)) continue;
+        ui->teclado = true;
+        if (ui->selecionada == i + 1 && ui->alvo >= 0) confirmar_alvo(j, ui, ui->alvo);
+        else alternar_carta(j, ui, i + 1);
+        return;
+    }
+    Carta c;
+    if (!carta_selecionada(j, ui, &c)) return;
+    bool voltar = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_UP) ||
+        (IsKeyPressed(KEY_TAB) && (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)));
+    bool avancar = !voltar && (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_TAB));
+    if (voltar || avancar) {
+        ui->teclado = true;
+        int novo = proximo_alvo(j, c, jogo_personagem_atual(j), ui->alvo, voltar ? -1 : 1);
+        if (novo >= 0) ui->alvo = novo;
+    } else if ((IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) && ui->alvo >= 0) {
+        confirmar_alvo(j, ui, ui->alvo);
+    }
+}
+
 static void entrada(Jogo *j, Painel *ui) {
     int ids[CARTAS_MAO];
     int n=jogo_obter_mao_atual(j,ids);
-    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) ui->selecionada=0;
+    entrada_teclado(j, ui, n);
+    if (ui->restante > 0) return;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) { ui->selecionada=0; ui->alvo=-1; }
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
     Vector2 m=GetMousePosition();
     for (int i=0;i<n;i++) {
         if (!CheckCollisionPointRec(m,area_carta(i))) continue;
-        ui->selecionada = ui->selecionada == i + 1 ? 0 : i + 1;
+        ui->teclado = false;
+        alternar_carta(j, ui, i + 1);
         return;
     }
-    if (!ui->selecionada || ui->selecionada>n) return;
-    Personagem *atual = jogo_personagem_atual(j);
-    if (!atual) return;
-    Carta c = carta_do_heroi(j, atual, ids[ui->selecionada - 1]);
-    bool lado_aliado = c.tipo == 'C';
-    int total = lado_aliado ? MAX_JOGADORES : j->batalha.quantidade_inimigos;
-    for (int i = 0; i < total; i++) {
-        const Personagem *p = lado_aliado ? &j->batalha.jogadores[i] : &j->batalha.inimigos[i];
-        if (!alvo_valido_carta(c, atual, p)) continue;
-        if (!mouse_sobre_personagem(j, p)) continue;
-        Vidas antes = guardar_vidas(j);
-        if (jogo_usar_no_alvo(j, ui->selecionada, i)) {
-            audio_tocar(SOM_CARTA);
-            sons_da_jogada(j, antes);
-            ui->selecionada = 0;
-            ui->restante = DURACAO;
-            return;
-        }
+    Carta c;
+    if (!carta_selecionada(j, ui, &c)) return;
+    for (int i = 0; i < total_do_lado(j, c); i++) {
+        if (!mouse_sobre_personagem(j, alvo_do_lado(j, c, i))) continue;
+        if (confirmar_alvo(j, ui, i)) return;
     }
 }
 
@@ -529,7 +599,7 @@ static void desenhar_cartas(Jogo *j,const Painel *ui) {
         centro(c.nome,640,396+offset,20,ouro);
         paragrafo_centro(c.descricao,640,420+offset,16,462,18,WHITE);
         const char *alvo=c.area?"Todos os inimigos":c.habilidade==LUZ?"Um aliado":c.tipo=='C'?"Próprio herói":"Um inimigo";
-        texto_curto(TextFormat("%s  /  %s",alvo,ui->selecionada==detalhe ? "Botão direito ou Esc cancela" : "Clique na carta"),640,464+offset,15,466,ouro);
+        texto_curto(TextFormat("%s  /  %s",alvo,ui->selecionada==detalhe ? "Tab troca o alvo, Enter confirma, Esc cancela" : "Clique na carta ou tecle 1, 2, 3"),640,464+offset,15,466,ouro);
     } else {
         DrawRectangle(455,468,370,34,noite);
         centro("Passe o mouse para ver o efeito",640,476,17,WHITE);
@@ -548,7 +618,7 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
     Carta carta_sel = escolher ? carta_do_heroi(j, atual, ids[ui->selecionada - 1]) : (Carta){0};
     bool foco_alvo = !interacao_bloqueada && escolher && !animando;
     bool grupo_hover = false;
-    if (foco_alvo && carta_sel.area) {
+    if (foco_alvo) {
         for (int lado = 0; lado < 2; lado++) {
             int total = lado ? MAX_JOGADORES : j->batalha.quantidade_inimigos;
             for (int i = 0; i < total; i++) {
@@ -558,6 +628,9 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
             }
         }
     }
+    // Sem o mouse sobre um alvo, o destaque segue o alvo do teclado.
+    const Personagem *alvo_tecla = (foco_alvo && ui->teclado && !grupo_hover && ui->alvo >= 0 &&
+        ui->alvo < total_do_lado(j, carta_sel)) ? alvo_do_lado(j, carta_sel, ui->alvo) : NULL;
     // Primeira passagem em 320x180. Segunda passagem para as legendas e a HUD.
     for (int mundo=1;mundo>=0;mundo--) {
         if (mundo) {
@@ -577,7 +650,8 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
                     Personagem *p=lado?&j->batalha.jogadores[i]:&j->batalha.inimigos[i];
                     bool valido = foco_alvo && alvo_valido_carta(carta_sel, atual, p);
                     if (mundo && foco_alvo && valido != (etapa == 1)) continue;
-                    bool sobre = valido && (carta_sel.area ? grupo_hover : mouse_sobre_personagem(j, p));
+                    bool sobre = valido && (carta_sel.area ? (grupo_hover || alvo_tecla) :
+                        (mouse_sobre_personagem(j, p) || p == alvo_tecla));
                     Texture2D tex=lado?(p->caminho?sprites.formas[p->caminho]:sprites.herois[p->classe]):p->especie==OGRO?sprites.chefe:
                         p->especie==XAMA?sprites.xama:p->especie==LANCEIRO?sprites.lanceiro:sprites.inimigo;
                     desenhar_personagem(j,p,tex,p==atual,ui,sobre,foco_alvo && !valido,mundo);
