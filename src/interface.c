@@ -87,10 +87,23 @@ static bool carregar_sprites(void) {
     UnloadImage(formas);
     sprites.mundo=LoadRenderTexture(320,180);
     SetTextureFilter(sprites.mundo.texture,TEXTURE_FILTER_POINT);
-    return sprites.clareira.id && sprites.mundo.id;
+    int codepoints[227];
+    int qtd_cp = 0;
+    for (int cp = 32; cp <= 255; cp++) codepoints[qtd_cp++] = cp;
+    codepoints[qtd_cp++] = 0x2013;
+    codepoints[qtd_cp++] = 0x2014;
+    codepoints[qtd_cp++] = 0x2022;
+    sprites.fonte = LoadFontEx("assets/fontes/PixelatedEleganceRegular-ovawB.ttf", 80, codepoints, qtd_cp);
+    if (sprites.fonte.texture.id) {
+        SetTextureFilter(sprites.fonte.texture, TEXTURE_FILTER_POINT);
+        definir_fonte_interface(sprites.fonte);
+    }
+    return sprites.clareira.id && sprites.mundo.id && sprites.fonte.texture.id;
 }
 
 static void descarregar_sprites(void) {
+    definir_fonte_interface((Font){0});
+    if (sprites.fonte.texture.id) UnloadFont(sprites.fonte);
     for(int i=1;i<TOTAL_CAMINHOS;i++) UnloadTexture(sprites.formas[i]);
     for(int i=0;i<12;i++) UnloadTexture(sprites.especiais[i]);
     UnloadRenderTexture(sprites.mundo);
@@ -120,6 +133,7 @@ int interface_inicializar(Jogo *jogo){
     srand((unsigned)time(NULL));
     InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Manjuba | T3");
     if (!IsWindowReady()) return 0;
+    SetExitKey(KEY_NULL);
     SetTargetFPS(60);
     if (!carregar_sprites()) { CloseWindow(); return 0; }
     return 1;
@@ -137,7 +151,45 @@ static const Color cores[] = {{222,161,111,255},{141,195,151,255},{194,160,216,2
 static const Color noite = {24,27,38,244}, ouro = {238,204,144,255};
 
 static void centro(const char *texto, int x, int y, int tamanho, Color cor) {
-    DrawText(texto, x - MeasureText(texto,tamanho)/2, y, tamanho, cor);
+    desenhar_texto(texto, x - medir_texto(texto,tamanho)/2, y, tamanho, cor);
+}
+
+static void texto_curto(const char *s,int x,int y,int tamanho,int largura,Color cor) {
+    while(tamanho>9 && medir_texto(s,tamanho)>largura) tamanho--;
+    centro(s,x,y,tamanho,cor);
+}
+
+static void paragrafo_centro(const char *s,int x,int y,int tamanho,int largura,int entrelinha,Color cor) {
+    if (!s || !*s) return;
+    if (medir_texto(s,tamanho) <= largura) {
+        centro(s,x,y+entrelinha/2,tamanho,cor);
+        return;
+    }
+    char buf[256];
+    snprintf(buf,sizeof buf,"%s",s);
+    int n = (int)strlen(buf);
+    for (int tam = tamanho; tam >= 11; tam--) {
+        int melhor = -1, menor_max = 100000;
+        for (int i = 1; i < n; i++) {
+            if (buf[i] != ' ') continue;
+            buf[i] = '\0';
+            int w1 = medir_texto(buf, tam);
+            int w2 = medir_texto(buf + i + 1, tam);
+            buf[i] = ' ';
+            int m = w1 > w2 ? w1 : w2;
+            if (m <= largura && m < menor_max) {
+                menor_max = m;
+                melhor = i;
+            }
+        }
+        if (melhor > 0) {
+            buf[melhor] = '\0';
+            centro(buf, x, y, tam, cor);
+            centro(buf + melhor + 1, x, y + entrelinha, tam, cor);
+            return;
+        }
+    }
+    texto_curto(s, x, y + entrelinha / 2, 11, largura, cor);
 }
 
 static const Color bronze = {153,119,78,255};
@@ -200,7 +252,7 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
     }
     moldura((Rectangle){px,py,184,73},noite,vez ? ouro : bronze);
     int size=18;
-    while(size>10 && MeasureText(p->nome,size)>158) size--;
+    while(size>10 && medir_texto(p->nome,size)>158) size--;
     centro(p->nome,px+92,py+11,size,vez ? ouro : RAYWHITE);
     DrawRectangle(px+34,py+36,138,22,bronze);
     DrawRectangle(px+36,py+38,134,18,(Color){50,31,38,255});
@@ -216,7 +268,7 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
     }
     if (!p->jogavel && p->vivo && p->intencao) {
         DrawRectangle(px,py-25,184,24,noite);
-        centro(TextFormat("A seguir: %s",p->intencao),px+92,py-21,15,ouro);
+        texto_curto(TextFormat("A seguir: %s",p->intencao),px+92,py-21,15,172,ouro);
     }
     if (vez) {
         if (p->jogavel && !p->caminho) centro("V E Z",px+92,py-20,16,ouro);
@@ -224,8 +276,10 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
     }
 }
 
+static bool interacao_bloqueada = false;
+
 static bool clique(Rectangle r) {
-    return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(),r);
+    return !interacao_bloqueada && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(),r);
 }
 
 static void seta(int x, int y, int sentido) {
@@ -291,15 +345,17 @@ static bool selecionar(Equipe *e, int *foco, bool erro) {
         centro(TextFormat("%d PV",vida_classe[h->classe]),x,435,17,ouro);
         moldura(campo,noite,*foco==i ? ouro : bronze);
         int tam = 23;
-        while (tam>12 && MeasureText(h->nome,tam)>320) tam--;
+        while (tam>12 && medir_texto(h->nome,tam)>320) tam--;
         if (*h->nome) centro(h->nome,x,516-tam/2,tam,WHITE);
         else centro("Digite o nome",x,506,20,(Color){160,169,190,255});
-        if (*foco==i && GetTime()-(int)GetTime()<0.55)
-            DrawRectangle(x+(*h->nome ? MeasureText(h->nome,tam)/2+3 : -89),504,2,24,ouro);
+        if (*foco==i && GetTime()-(int)GetTime()<0.55) {
+            int desloc = *h->nome ? medir_texto(h->nome,tam)/2+4 : -medir_texto("Digite o nome",20)/2-6;
+            DrawRectangle(x+desloc,504,2,24,ouro);
+        }
     }
     bool ok = equipe_valida(e);
     centro(erro ? "Falha ao iniciar. Tente novamente." : "Tab muda o campo   /   Até 12 caracteres por nome",640,568,17,erro ? RED : LIGHTGRAY);
-    Rectangle iniciar = {470,610,340,65};
+    Rectangle iniciar = {460,610,360,65};
     moldura(iniciar,!ok ? noite : CheckCollisionPointRec(GetMousePosition(),iniciar) ? RAYWHITE : ouro,bronze);
     centro(ok ? "Iniciar partida" : "Preencha os três nomes",640,631,22,ok ? noite : LIGHTGRAY);
     if (ok && (clique(iniciar) || IsKeyPressed(KEY_ENTER))) {
@@ -371,7 +427,7 @@ static void desenhar_cartas(Jogo *j,const Painel *ui) {
         Carta c=carta_do_heroi(j,autor,id);
         int arte=variante(autor,id);
         Rectangle r=area_carta(i);
-        bool emCima=CheckCollisionPointRec(GetMousePosition(),r);
+        bool emCima=!interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),r);
         if (emCima) detalhe=i+1;
         bool ativa=ui->selecionada==i+1;
         if (ativa || emCima) r.y-=8;
@@ -379,7 +435,7 @@ static void desenhar_cartas(Jogo *j,const Painel *ui) {
         moldura(r,noite,ativa || emCima ? ouro : bronze);
         desenhar_textura_em(arte>=0?sprites.especiais[arte]:sprites.cartas[id],(Rectangle){x-56,r.y+9,112,112},WHITE);
         int tam=18;
-        while (tam>10 && MeasureText(c.nome,tam)>132) tam--;
+        while (tam>9 && medir_texto(c.nome,tam)>134) tam--;
         centro(c.nome,x,r.y+129,tam,ouro);
         const char *tipo=c.tipo=='C' ? "Cura +" : c.area ? "Área " : "Dano ";
         centro(TextFormat("%s%d",tipo,c.efeito),x,r.y+154,16,c.tipo=='C'?cores[ARQUEIRO]:WHITE);
@@ -388,12 +444,10 @@ static void desenhar_cartas(Jogo *j,const Painel *ui) {
         int offset=jogo_eh_chefe(j)?-238:0;
         Carta c=carta_do_heroi(j,jogo_personagem_atual(j),ids[detalhe-1]);
         moldura((Rectangle){395,385+offset,490,110},noite,bronze);
-        centro(c.nome,640,398+offset,20,ouro);
-        int tam=16;
-        while (tam>11 && MeasureText(c.descricao,tam)>462) tam--;
-        centro(c.descricao,640,428+offset,tam,WHITE);
+        centro(c.nome,640,396+offset,20,ouro);
+        paragrafo_centro(c.descricao,640,420+offset,16,462,18,WHITE);
         const char *alvo=c.area?"Todos os inimigos":c.habilidade==LUZ?"Um aliado":c.tipo=='C'?"Próprio herói":"Um inimigo";
-        centro(TextFormat("%s  /  %s",alvo,ui->selecionada==detalhe ? "Botão direito cancela" : "Clique na carta"),640,460+offset,15,ouro);
+        texto_curto(TextFormat("%s  /  %s",alvo,ui->selecionada==detalhe ? "Botão direito ou Esc cancela" : "Clique na carta"),640,464+offset,15,466,ouro);
     } else {
         DrawRectangle(455,468,370,34,noite);
         centro("Passe o mouse para ver o efeito",640,476,17,WHITE);
@@ -425,7 +479,7 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
                 Personagem *p=lado?&j->batalha.jogadores[i]:&j->batalha.inimigos[i];
                 Texture2D tex=lado?(p->caminho?sprites.formas[p->caminho]:sprites.herois[p->classe]):p->especie==OGRO?sprites.chefe:
                     p->especie==XAMA?sprites.xama:p->especie==LANCEIRO?sprites.lanceiro:sprites.inimigo;
-                desenhar_personagem(j,p,tex,p==atual,ui,escolher && lado==aliado && p->vivo,mundo);
+                desenhar_personagem(j,p,tex,p==atual,ui,!interacao_bloqueada && escolher && lado==aliado && p->vivo,mundo);
             }
         }
         if (mundo) {
@@ -454,32 +508,23 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
 typedef enum { MENU, INSTRUCOES, EQUIPE, MAPA, POUSO, PARTIDA, SAIR } Tela;
 
 static void titulo(void) {
-    // Letras de MANJUBA em uma grade de 7 por 9.
-    static const int letras[7][9]={
-        {99,119,127,107,107,99,99,99,99},
-        {28,54,99,99,127,99,99,99,99},
-        {99,115,115,123,107,111,103,103,99},
-        {63,6,6,6,6,6,102,102,60},
-        {99,99,99,99,99,99,99,54,28},
-        {126,99,99,99,126,99,99,99,126},
-        {28,54,99,99,127,99,99,99,99}
-    };
-    for(int camada=2;camada>=0;camada--)
-        for(int n=0;n<7;n++) for(int y=0;y<9;y++) for(int x=0;x<7;x++)
-            if(letras[n][y] & (64>>x)) {
-                Color tinta=camada==2 ? (Color){20,15,22,255} : camada==1 ? (Color){127,74,41,255} :
-                    y<2 ? (Color){255,239,196,255} : y<6 ? ouro : (Color){220,161,82,255};
-                DrawRectangle(38+n*72+x*9,155+y*9+camada*5,9,9,tinta);
-            }
-    for(int d=-1;d<=1;d+=2) {
-        DrawRectangle(d<0?101:346,276,124,2,bronze);
-        DrawRectangle(d<0?225:312,276,34,2,ouro);
+    const char *nome = "MANJUBA";
+    int tam = 74;
+    float esp = 6.0f;
+    int x = 285 - medir_texto_espacado(nome, tam, esp) / 2;
+    int y = 176;
+    desenhar_texto_espacado(nome, x + 6, y + 8, tam, esp, (Color){20, 15, 22, 255});
+    desenhar_texto_espacado(nome, x + 3, y + 4, tam, esp, (Color){127, 74, 41, 255});
+    desenhar_texto_espacado(nome, x, y, tam, esp, ouro);
+    for (int d = -1; d <= 1; d += 2) {
+        DrawRectangle(d < 0 ? 104 : 339, 276, 127, 2, bronze);
+        DrawRectangle(d < 0 ? 231 : 303, 276, 36, 2, ouro);
     }
-    DrawRectanglePro((Rectangle){286,277,14,14},(Vector2){7,7},45,ouro);
+    DrawRectanglePro((Rectangle){285, 277, 14, 14}, (Vector2){7, 7}, 45, ouro);
 }
 
 static bool botao_menu(Rectangle r,const char *texto,bool destaque) {
-    bool sobre=CheckCollisionPointRec(GetMousePosition(),r);
+    bool sobre=!interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),r);
     Color fundo=destaque ? (sobre?RAYWHITE:ouro) : (sobre?(Color){59,54,54,255}:noite);
     moldura(r,fundo,sobre?ouro:bronze);
     centro(texto,r.x+r.width/2,r.y+r.height/2-12,24,destaque?noite:ouro);
@@ -509,8 +554,8 @@ static Tela menu_inicial(Tela tela) {
     DrawTexturePro(sprites.mundo.texture,(Rectangle){0,0,320,-180},
         (Rectangle){0,0,1280,720},(Vector2){0,0},0,WHITE);
     if (tela==INSTRUCOES) {
-        moldura((Rectangle){60,78,585,568},noite,bronze);
-        centro("Como jogar",352,118,36,ouro);
+        moldura((Rectangle){54,78,616,568},noite,bronze);
+        centro("Como jogar",362,118,36,ouro);
         const char *passos[]={
             "Monte seu trio","Escolha as classes e dê um nome a cada herói.",
             "Use suas cartas","Passe o mouse para consultar o efeito.",
@@ -518,11 +563,11 @@ static Tela menu_inicial(Tela tela) {
             "Observe o inimigo","O próximo golpe aparece acima da barra de vida."
         };
         for(int i=0;i<4;i++) {
-            DrawText(passos[2*i],99,191+83*i,21,ouro);
-            DrawText(passos[2*i+1],99,220+83*i,18,WHITE);
+            desenhar_texto(passos[2*i],86,191+83*i,21,ouro);
+            desenhar_texto(passos[2*i+1],86,222+83*i,18,WHITE);
         }
-        centro("Botão direito cancela a seleção da carta.",352,516,16,ouro);
-        if(botao_menu((Rectangle){191,551,322,58},"Voltar",true)) return MENU;
+        texto_curto("Botão direito ou Esc cancela a seleção da carta.",362,516,16,560,ouro);
+        if(botao_menu((Rectangle){201,551,322,58},"Voltar",true)) return MENU;
     } else {
         titulo();
         if(botao_menu((Rectangle){104,331,362,72},"Jogar",true)) return EQUIPE;
@@ -565,13 +610,13 @@ static Tela mapa(Jogo *j) {
         bool aqui=j->nivel==(NivelId)n;
         moldura(no,livre?ouro:noite,aqui?ouro:bronze);
         int fonte=17;
-        while(fonte>11 && MeasureText(fase->nome,fonte)>158) fonte--;
+        while(fonte>10 && medir_texto(fase->nome,fonte)>158) fonte--;
         centro(fase->nome,x,y-8,fonte,livre?noite:aqui?ouro:LIGHTGRAY);
         if(aqui) centro("VOCÊ",x,y-48,15,ouro);
         if(!livre) continue;
         int cx=qtd==1?640:365+550*ordem++;
         Rectangle painel={cx-244,368,488,297};
-        bool sobre=CheckCollisionPointRec(GetMousePosition(),painel);
+        bool sobre=!interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),painel);
         moldura(painel,noite,sobre?ouro:bronze);
         desenhar_textura_em(sprites.fases[n],(Rectangle){cx-232,380,464,140},WHITE);
         centro(fase->nome,cx,531,23,ouro);
@@ -583,7 +628,7 @@ static Tela mapa(Jogo *j) {
                 int pos=strlen(lista);
                 snprintf(lista+pos,sizeof lista-pos,"%s%s (%d)",k?"  /  ":"",nomes[fase->tipos[k]],fase->vida[k]);
             }
-            centro(lista,cx,565,16,WHITE);
+            texto_curto(lista,cx,565,16,460,WHITE);
         }
         bool entrar=botao_menu((Rectangle){cx-130,598,260,52},"Entrar",true);
         if((entrar || clique(painel) || clique(no)) && jogo_entrar_nivel(j,n))
@@ -593,11 +638,6 @@ static Tela mapa(Jogo *j) {
 }
 
 typedef struct { int heroi; Caminho opcao; } EscolhaPouso;
-
-static void texto_curto(const char *s,int x,int y,int tamanho,int largura,Color cor) {
-    while(tamanho>11 && MeasureText(s,tamanho)>largura) tamanho--;
-    centro(s,x,y,tamanho,cor);
-}
 
 static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
     desenhar_textura_em(sprites.fases[ACAMPAMENTO],(Rectangle){0,0,1280,720},WHITE);
@@ -610,7 +650,7 @@ static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
             int x=250+i*390;
             Rectangle slot={x-180,416,360,166};
             bool livre=p->vivo && !p->caminho;
-            moldura(slot,noite,livre && CheckCollisionPointRec(GetMousePosition(),slot)?ouro:bronze);
+            moldura(slot,noite,!interacao_bloqueada && livre && CheckCollisionPointRec(GetMousePosition(),slot)?ouro:bronze);
             desenhar_textura_em(sprites.herois[p->classe],(Rectangle){x-162,440,118,118},livre?WHITE:GRAY);
             texto_curto(p->nome,x+58,438,20,195,ouro);
             centro(classes[p->classe],x+58,472,18,WHITE);
@@ -634,7 +674,7 @@ static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
         previa.caminho=c;
         int x=335+610*k;
         Rectangle painel={x-288,112,576,454};
-        bool hover=CheckCollisionPointRec(GetMousePosition(),painel);
+        bool hover=!interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),painel);
         if(clique(painel)) escolha->opcao=c;
         moldura(painel,noite,escolha->opcao==c || hover ? ouro:bronze);
         centro(nome_caminho(c),x,130,27,ouro);
@@ -645,8 +685,8 @@ static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
             Carta carta=carta_do_heroi(j,&previa,id);
             int y=352+a*78;
             desenhar_textura_em(sprites.especiais[variante(&previa,id)],(Rectangle){x-260,y,64,64},WHITE);
-            centro(TextFormat("%s  /  %d de dano",carta.nome,carta.efeito),x+34,y+5,17,ouro);
-            texto_curto(carta.descricao,x+34,y+33,15,440,WHITE);
+            centro(TextFormat("%s  /  %d de dano",carta.nome,carta.efeito),x+34,y+4,17,ouro);
+            paragrafo_centro(carta.descricao,x+34,y+28,15,440,17,WHITE);
         }
         centro(escolha->opcao==c?"Selecionado":"Clique para selecionar",x,522,18,escolha->opcao==c?ouro:LIGHTGRAY);
     }
@@ -664,12 +704,68 @@ static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
     return POUSO;
 }
 
+typedef enum { PAUSA_NENHUMA, PAUSA_CONTINUAR, PAUSA_MENU, PAUSA_SAIR } AcaoPausa;
+
+static AcaoPausa menu_pausa(void) {
+    DrawRectangle(0,0,WINDOW_WIDTH,WINDOW_HEIGHT,(Color){9,12,22,184});
+    moldura((Rectangle){405,162,470,396},noite,ouro);
+    centro("M A N J U B A",640,186,16,bronze);
+    centro("Jogo pausado",640,210,36,ouro);
+    for(int d=-1;d<=1;d+=2) {
+        DrawRectangle(d<0?478:692,260,110,2,bronze);
+        DrawRectangle(d<0?588:658,260,34,2,ouro);
+    }
+    DrawRectanglePro((Rectangle){640,261,12,12},(Vector2){6,6},45,ouro);
+    if(botao_menu((Rectangle){459,288,362,64},"Continuar",true)) return PAUSA_CONTINUAR;
+    if(botao_menu((Rectangle){459,366,362,58},"Voltar ao menu",false)) return PAUSA_MENU;
+    if(botao_menu((Rectangle){459,438,362,58},"Sair",false)) return PAUSA_SAIR;
+    centro("Pressione Esc para continuar",640,516,16,LIGHTGRAY);
+    return PAUSA_NENHUMA;
+}
+
+static void aplicar_acao_pausa(AcaoPausa acao, Jogo *jogo, Tela *tela, bool *pausado,
+                               Painel *ui, EscolhaPouso *escolha, float *timer) {
+    if (acao == PAUSA_CONTINUAR) {
+        *pausado = false;
+    } else if (acao == PAUSA_MENU) {
+        jogo_finalizar(jogo);
+        *ui = (Painel){0};
+        *escolha = (EscolhaPouso){-1, BASE};
+        *timer = 0;
+        *pausado = false;
+        *tela = MENU;
+    } else if (acao == PAUSA_SAIR) {
+        *pausado = false;
+        *tela = SAIR;
+    }
+}
+
+static void tratar_escape(const Jogo *jogo, Tela *tela, bool *pausado, bool *erro,
+                          Painel *ui, EscolhaPouso *escolha) {
+    if (*pausado) {
+        *pausado = false;
+    } else if (*tela == INSTRUCOES) {
+        *tela = MENU;
+    } else if (*tela == EQUIPE) {
+        *tela = MENU;
+        *erro = false;
+    } else if (*tela == POUSO && escolha->heroi >= 0) {
+        *escolha = (EscolhaPouso){-1, BASE};
+    } else if (*tela == PARTIDA && jogo_obter_estado(jogo) == JOGO_EM_ANDAMENTO &&
+               ui->restante <= 0 && ui->selecionada != 0) {
+        ui->selecionada = 0;
+    } else if (*tela == MAPA || *tela == POUSO || *tela == PARTIDA) {
+        *pausado = true;
+    }
+}
+
 void loop_jogo(Jogo *jogo,bool teste){
     Equipe equipe = {{{GUERREIRO,""},{ARQUEIRO,""},{MAGO,""}}};
     int foco = 0;
     EscolhaPouso escolha={-1,BASE};
     Tela tela = MENU;
     bool erro = false;
+    bool pausado = false;
     Painel ui={0};
     float timer = 0;
     Color background = (Color){18, 20, 26, 255};
@@ -683,6 +779,8 @@ void loop_jogo(Jogo *jogo,bool teste){
         tela=POUSO;
     }
     while (tela!=SAIR && !WindowShouldClose()){
+        if (IsKeyPressed(KEY_ESCAPE)) tratar_escape(jogo, &tela, &pausado, &erro, &ui, &escolha);
+
         BeginDrawing();
 
         ClearBackground(background);
@@ -707,14 +805,18 @@ void loop_jogo(Jogo *jogo,bool teste){
             continue;
         }
         if (tela==MAPA || tela==POUSO) {
-            tela=tela==MAPA ? mapa(jogo) : acampamento(jogo,&escolha);
+            interacao_bloqueada = pausado;
+            Tela proxima = tela==MAPA ? mapa(jogo) : acampamento(jogo,&escolha);
+            interacao_bloqueada = false;
+            if (!pausado) tela = proxima;
+            else aplicar_acao_pausa(menu_pausa(), jogo, &tela, &pausado, &ui, &escolha, &timer);
             EndDrawing();
             continue;
         }
         EstadoJogo estado = jogo_obter_estado(jogo);
 
         if (estado==JOGO_EM_ANDAMENTO || ui.restante>0) {
-            if (ui.restante<=0) {
+            if (!pausado && ui.restante<=0) {
                 if (jogo_eh_turno_jogador(jogo)) entrada(jogo,&ui);
                 else {
                     timer+=GetFrameTime();
@@ -724,8 +826,10 @@ void loop_jogo(Jogo *jogo,bool teste){
                     }
                 }
             }
+            interacao_bloqueada = pausado;
             desenhar_arena(jogo,&ui);
-            ui.restante=fmaxf(0,ui.restante-GetFrameTime());
+            interacao_bloqueada = false;
+            if (!pausado) ui.restante=fmaxf(0,ui.restante-GetFrameTime());
         }
         else {
             bool proximo = estado == JOGO_VITORIA_COMBATE;
@@ -734,7 +838,7 @@ void loop_jogo(Jogo *jogo,bool teste){
             moldura((Rectangle){310,245,660,215},noite,ouro);
             centro(estado==JOGO_DERROTA ? "Derrota" : proximo ? "Combate vencido!" : "Vitória!",640,289,46,ouro);
             centro(proximo ? "Clique para avançar" : "Clique para voltar ao menu",640,380,23,WHITE);
-            if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            if (!pausado && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                 if (proximo) tela=MAPA;
                 else {
                     jogo_finalizar(jogo);
@@ -742,8 +846,10 @@ void loop_jogo(Jogo *jogo,bool teste){
                 }
             }
         }
+        if (pausado) aplicar_acao_pausa(menu_pausa(), jogo, &tela, &pausado, &ui, &escolha, &timer);
         EndDrawing();
     }
+    interacao_bloqueada = false;
 }
 
 

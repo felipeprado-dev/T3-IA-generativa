@@ -1,6 +1,212 @@
 #include "animacao.h"
 #include <math.h>
 
+#define ESCALA_FONTE 0.78f
+
+static Font fonte_ui = {0};
+
+void definir_fonte_interface(Font fonte) {
+    fonte_ui = fonte;
+}
+
+typedef enum {
+    SEM_ACENTO = 0,
+    ACENTO_AGUDO,
+    ACENTO_GRAVE,
+    ACENTO_CIRCUNFLEXO,
+    ACENTO_TIL,
+    ACENTO_TREMA,
+    ACENTO_CEDILHA
+} TipoAcento;
+
+static int decompor_latim1(int cp, TipoAcento *acento) {
+    *acento = SEM_ACENTO;
+    switch (cp) {
+        case 0xC0: *acento = ACENTO_GRAVE; return 'A';
+        case 0xC1: *acento = ACENTO_AGUDO; return 'A';
+        case 0xC2: *acento = ACENTO_CIRCUNFLEXO; return 'A';
+        case 0xC3: *acento = ACENTO_TIL; return 'A';
+        case 0xC4: *acento = ACENTO_TREMA; return 'A';
+        case 0xC7: *acento = ACENTO_CEDILHA; return 'C';
+        case 0xC8: *acento = ACENTO_GRAVE; return 'E';
+        case 0xC9: *acento = ACENTO_AGUDO; return 'E';
+        case 0xCA: *acento = ACENTO_CIRCUNFLEXO; return 'E';
+        case 0xCB: *acento = ACENTO_TREMA; return 'E';
+        case 0xCC: *acento = ACENTO_GRAVE; return 'I';
+        case 0xCD: *acento = ACENTO_AGUDO; return 'I';
+        case 0xCE: *acento = ACENTO_CIRCUNFLEXO; return 'I';
+        case 0xCF: *acento = ACENTO_TREMA; return 'I';
+        case 0xD1: *acento = ACENTO_TIL; return 'N';
+        case 0xD2: *acento = ACENTO_GRAVE; return 'O';
+        case 0xD3: *acento = ACENTO_AGUDO; return 'O';
+        case 0xD4: *acento = ACENTO_CIRCUNFLEXO; return 'O';
+        case 0xD5: *acento = ACENTO_TIL; return 'O';
+        case 0xD6: *acento = ACENTO_TREMA; return 'O';
+        case 0xD9: *acento = ACENTO_GRAVE; return 'U';
+        case 0xDA: *acento = ACENTO_AGUDO; return 'U';
+        case 0xDB: *acento = ACENTO_CIRCUNFLEXO; return 'U';
+        case 0xDC: *acento = ACENTO_TREMA; return 'U';
+        case 0xDD: *acento = ACENTO_AGUDO; return 'Y';
+        case 0xE0: *acento = ACENTO_GRAVE; return 'a';
+        case 0xE1: *acento = ACENTO_AGUDO; return 'a';
+        case 0xE2: *acento = ACENTO_CIRCUNFLEXO; return 'a';
+        case 0xE3: *acento = ACENTO_TIL; return 'a';
+        case 0xE4: *acento = ACENTO_TREMA; return 'a';
+        case 0xE7: *acento = ACENTO_CEDILHA; return 'c';
+        case 0xE8: *acento = ACENTO_GRAVE; return 'e';
+        case 0xE9: *acento = ACENTO_AGUDO; return 'e';
+        case 0xEA: *acento = ACENTO_CIRCUNFLEXO; return 'e';
+        case 0xEB: *acento = ACENTO_TREMA; return 'e';
+        case 0xEC: *acento = ACENTO_GRAVE; return 'i';
+        case 0xED: *acento = ACENTO_AGUDO; return 'i';
+        case 0xEE: *acento = ACENTO_CIRCUNFLEXO; return 'i';
+        case 0xEF: *acento = ACENTO_TREMA; return 'i';
+        case 0xF1: *acento = ACENTO_TIL; return 'n';
+        case 0xF2: *acento = ACENTO_GRAVE; return 'o';
+        case 0xF3: *acento = ACENTO_AGUDO; return 'o';
+        case 0xF4: *acento = ACENTO_CIRCUNFLEXO; return 'o';
+        case 0xF5: *acento = ACENTO_TIL; return 'o';
+        case 0xF6: *acento = ACENTO_TREMA; return 'o';
+        case 0xF9: *acento = ACENTO_GRAVE; return 'u';
+        case 0xFA: *acento = ACENTO_AGUDO; return 'u';
+        case 0xFB: *acento = ACENTO_CIRCUNFLEXO; return 'u';
+        case 0xFC: *acento = ACENTO_TREMA; return 'u';
+        case 0xFD: *acento = ACENTO_AGUDO; return 'y';
+        case 0xFF: *acento = ACENTO_TREMA; return 'y';
+        default: return cp;
+    }
+}
+
+static void desenhar_diacritico(TipoAcento acento, bool maiuscula, float gx, float larg,
+                                float y_draw, float tam_efetivo, Color cor) {
+    if (acento == SEM_ACENTO) return;
+    int u = (int)fmaxf(1.0f, roundf(tam_efetivo / 8.0f));
+    int cx = (int)roundf(gx + larg * 0.46f);
+    if (acento == ACENTO_CEDILHA) {
+        int by = (int)roundf(y_draw + 7.0f * u);
+        DrawRectangle(cx - u / 2, by, u, u, cor);
+        DrawRectangle(cx - u - u / 2, by + u, 2 * u, u, cor);
+        return;
+    }
+    int ay = (int)roundf(y_draw - (maiuscula ? 2.5f : 1.6f) * u);
+    switch (acento) {
+        case ACENTO_AGUDO:
+            DrawRectangle(cx - u, ay + u, u, u, cor);
+            DrawRectangle(cx, ay, u, u, cor);
+            break;
+        case ACENTO_GRAVE:
+            DrawRectangle(cx - u, ay, u, u, cor);
+            DrawRectangle(cx, ay + u, u, u, cor);
+            break;
+        case ACENTO_CIRCUNFLEXO:
+            DrawRectangle(cx - 2 * u + u / 2, ay + u, u, u, cor);
+            DrawRectangle(cx - u / 2, ay, u, u, cor);
+            DrawRectangle(cx + u / 2, ay + u, u, u, cor);
+            break;
+        case ACENTO_TIL:
+            DrawRectangle(cx - 2 * u, ay + u, u, u, cor);
+            DrawRectangle(cx - u, ay, u, u, cor);
+            DrawRectangle(cx, ay + u, u, u, cor);
+            DrawRectangle(cx + u, ay, u, u, cor);
+            break;
+        case ACENTO_TREMA:
+            DrawRectangle(cx - u - u / 2, ay + u / 2, u, u, cor);
+            DrawRectangle(cx + u / 2, ay + u / 2, u, u, cor);
+            break;
+        default:
+            break;
+    }
+}
+
+int medir_texto_espacado(const char *texto, int tamanho, float espacamento) {
+    if (!texto || !*texto) return 0;
+    if (!fonte_ui.texture.id || fonte_ui.baseSize <= 0) return MeasureText(texto, tamanho);
+    float tam_efetivo = tamanho * ESCALA_FONTE;
+    float escala = tam_efetivo / (float)fonte_ui.baseSize;
+    float largura = 0.0f;
+    int qtd = 0;
+    const char *p = texto;
+    while (*p) {
+        int bytes = 0;
+        int cp = GetCodepointNext(p, &bytes);
+        if (bytes <= 0) break;
+        p += bytes;
+        int idx = GetGlyphIndex(fonte_ui, cp);
+        if (idx < 0 || idx >= fonte_ui.glyphCount || fonte_ui.glyphs[idx].value != cp) {
+            TipoAcento acento;
+            int base = decompor_latim1(cp, &acento);
+            idx = GetGlyphIndex(fonte_ui, base);
+        }
+        float adv = fonte_ui.glyphs[idx].advanceX == 0 ?
+            fonte_ui.recs[idx].width : (float)fonte_ui.glyphs[idx].advanceX;
+        largura += adv * escala;
+        qtd++;
+    }
+    if (qtd > 1) largura += (qtd - 1) * espacamento;
+    return (int)ceilf(largura);
+}
+
+int medir_texto(const char *texto, int tamanho) {
+    return medir_texto_espacado(texto, tamanho, 0.0f);
+}
+
+void desenhar_texto_espacado(const char *texto, int x, int y, int tamanho, float espacamento, Color cor) {
+    if (!texto || !*texto) return;
+    if (!fonte_ui.texture.id || fonte_ui.baseSize <= 0) {
+        DrawText(texto, x, y, tamanho, cor);
+        return;
+    }
+    float tam_efetivo = tamanho * ESCALA_FONTE;
+    float escala = tam_efetivo / (float)fonte_ui.baseSize;
+    float cx = (float)x;
+    float cy = (float)y + roundf(tamanho * 0.13f);
+    const char *p = texto;
+    while (*p) {
+        int bytes = 0;
+        int cp = GetCodepointNext(p, &bytes);
+        if (bytes <= 0) break;
+        p += bytes;
+        int idx = GetGlyphIndex(fonte_ui, cp);
+        bool nativo = (idx >= 0 && idx < fonte_ui.glyphCount && fonte_ui.glyphs[idx].value == cp);
+        TipoAcento acento = SEM_ACENTO;
+        int base = cp;
+        if (!nativo) {
+            base = decompor_latim1(cp, &acento);
+            idx = GetGlyphIndex(fonte_ui, base);
+        }
+        float adv = (fonte_ui.glyphs[idx].advanceX == 0 ?
+            fonte_ui.recs[idx].width : (float)fonte_ui.glyphs[idx].advanceX) * escala;
+        if (!nativo && base == 'i' && acento != SEM_ACENTO) {
+            float pad = (float)fonte_ui.glyphPadding;
+            float corte = fonte_ui.recs[idx].height * 0.26f + pad;
+            Rectangle src = {
+                fonte_ui.recs[idx].x - pad,
+                fonte_ui.recs[idx].y - pad + corte,
+                fonte_ui.recs[idx].width + 2.0f * pad,
+                fonte_ui.recs[idx].height + 2.0f * pad - corte
+            };
+            Rectangle dst = {
+                cx + (fonte_ui.glyphs[idx].offsetX - pad) * escala,
+                cy + (fonte_ui.glyphs[idx].offsetY - pad + corte) * escala,
+                src.width * escala,
+                src.height * escala
+            };
+            DrawTexturePro(fonte_ui.texture, src, dst, (Vector2){0, 0}, 0.0f, cor);
+        } else {
+            DrawTextCodepoint(fonte_ui, nativo ? cp : base, (Vector2){cx, cy}, tam_efetivo, cor);
+        }
+        if (!nativo && acento != SEM_ACENTO) {
+            bool maiuscula = (base >= 'A' && base <= 'Z');
+            desenhar_diacritico(acento, maiuscula, cx, adv, cy, tam_efetivo, cor);
+        }
+        cx += adv + espacamento;
+    }
+}
+
+void desenhar_texto(const char *texto, int x, int y, int tamanho, Color cor) {
+    desenhar_texto_espacado(texto, x, y, tamanho, 0.0f, cor);
+}
+
 static const Color paleta[] = {
     {138,229,255,255},{192,210,234,255},{255,145,56,255},{166,222,78,255},
     {255,85,86,255},{249,182,93,255},{201,155,255,255},{255,197,119,255},
@@ -86,10 +292,11 @@ void mostrar_condicoes(const Personagem *p,Rectangle r,int x,int y,float vida,fl
         int ax=x+36*(n%5), ay=y+24*(n/5);
         DrawRectangle(ax,ay,35,23,(Color){14,18,27,245});
         icone_efeito(k,ax+3,ay+4,2);
-        DrawText(TextFormat("%d",s[k]),ax+20,ay+4,15,WHITE);
+        const char *num=TextFormat("%d",s[k]);
+        desenhar_texto(num,ax+26-medir_texto(num,14)/2,ay+4,14,WHITE);
         if(CheckCollisionPointRec(GetMousePosition(),(Rectangle){ax,ay,35,23})) {
-            DrawRectangle(x, y+49,180,22,BLACK);
-            DrawText(nomes[k],x+6,y+51,16,paleta[k]);
+            DrawRectangle(x, y+49,180,24,BLACK);
+            desenhar_texto(nomes[k],x+8,y+52,16,paleta[k]);
         }
         n++;
     }
@@ -134,9 +341,9 @@ void animar(const Jogo *j,float t, bool mundo) {
             e.cor==GELO ? "CONGELADO!" : e.cor==IMUNE ? "IMUNE" :
             e.cor==QUEBROU || e.cor==BLOQUEADO ? TextFormat("BLOQUEIO %d",e.valor) :
             h==INVESTIDA && e.cor==BONUS ? TextFormat("IMPACTO! %d",e.valor) : TextFormat("%+d",e.valor);
-        int x=q.x-MeasureText(texto,23)/2,y=q.y-43-45*v+linha*27;
-        DrawText(texto,x+2,y+2,23,BLACK);
-        DrawText(texto,x,y,23,cor);
+        int x=q.x-medir_texto(texto,23)/2,y=q.y-43-45*v+linha*27;
+        desenhar_texto(texto,x+2,y+2,23,BLACK);
+        desenhar_texto(texto,x,y,23,cor);
         }
         return;
     }

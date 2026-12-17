@@ -5,6 +5,7 @@
 #include "jogo.h"
 
 typedef struct {
+    Font fonte;
     Texture2D formas[TOTAL_CAMINHOS], especiais[12];
     Texture2D fases[TOTAL_NIVEIS];
     Texture2D background, clareira, lanceiro, xama;

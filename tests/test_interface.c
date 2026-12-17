@@ -142,5 +142,33 @@ int main(void){
         }
     }
     puts("Seis formas e doze variantes renderizadas");
+    Tela tela_t = PARTIDA;
+    bool pausado_t = false, erro_t = false;
+    Painel ui_t = {1, 0};
+    EscolhaPouso esc_t = {-1, BASE};
+    tratar_escape(&jogo, &tela_t, &pausado_t, &erro_t, &ui_t, &esc_t);
+    assert(ui_t.selecionada == 0 && !pausado_t && tela_t == PARTIDA);
+    tratar_escape(&jogo, &tela_t, &pausado_t, &erro_t, &ui_t, &esc_t);
+    assert(pausado_t && tela_t == PARTIDA);
+    cursor = (Vector2){100, 100};
+    BeginDrawing(); desenhar_arena(&jogo, &ui_t); assert(menu_pausa() == PAUSA_NENHUMA); EndDrawing();
+    cursor = (Vector2){640, 320};
+    BeginDrawing(); assert(menu_pausa() == PAUSA_CONTINUAR); EndDrawing();
+    cursor = (Vector2){640, 395};
+    BeginDrawing(); assert(menu_pausa() == PAUSA_MENU); EndDrawing();
+    cursor = (Vector2){640, 467};
+    BeginDrawing(); assert(menu_pausa() == PAUSA_SAIR); EndDrawing();
+    tratar_escape(&jogo, &tela_t, &pausado_t, &erro_t, &ui_t, &esc_t);
+    assert(!pausado_t);
+    puts("Escape e overlay de pausa: OK");
+    assert(sprites.fonte.texture.id != 0);
+    assert(medir_texto("João", 20) == medir_texto("Joao", 20));
+    assert(medir_texto("Bárbara", 20) == medir_texto("Barbara", 20));
+    assert(medir_texto("Érico", 20) == medir_texto("Erico", 20));
+    assert(medir_texto("Caçador", 20) == medir_texto("Cacador", 20));
+    BeginDrawing();
+    desenhar_texto("João Bárbara Érico Prisão Glacial Relâmpago Ruínas", 40, 40, 20, WHITE);
+    EndDrawing();
+    puts("Fonte dedicada e acentuacao UTF-8: OK");
     interface_finalizar(&jogo);
 }
