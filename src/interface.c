@@ -211,15 +211,30 @@ static float progresso(const Painel *ui) {
     return 1.0f-ui->restante/DURACAO;
 }
 
+static bool mouse_sobre_personagem(const Jogo *j, const Personagem *p) {
+    if (interacao_bloqueada || !p) return false;
+    Rectangle r = retrato(j, p);
+    int px = p->jogavel ? r.x - 188 : r.x + r.width + 4;
+    Rectangle barra = {px, r.y + r.height / 2 - 36, 184, 73};
+    Vector2 mouse = GetMousePosition();
+    return CheckCollisionPointRec(mouse, r) || CheckCollisionPointRec(mouse, barra);
+}
+
+static bool alvo_valido_carta(Carta c, const Personagem *ator, const Personagem *p) {
+    if (!p || !p->vivo) return false;
+    if (c.tipo == 'C') {
+        if (c.habilidade == LUZ || c.area) return p->jogavel != 0;
+        return p == ator;
+    }
+    return !p->jogavel;
+}
+
 static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sprite,
-                                 int vez, const Painel *ui, bool valido, bool esmaecido, bool mundo) {
+                                 int vez, const Painel *ui, bool sobre, bool esmaecido, bool mundo) {
     Rectangle r=retrato(j,p);
     int x=r.x, y=r.y, tam=r.width;
     int px = p->jogavel ? x-188 : x+tam+4, py = y+tam/2-36;
     Rectangle barra = {px, py, 184, 73};
-    Vector2 mouse = GetMousePosition();
-    bool sobre = valido && !interacao_bloqueada &&
-                 (CheckCollisionPointRec(mouse, r) || CheckCollisionPointRec(mouse, barra));
     float t=progresso(ui);
     float vidaExibida=p->vida;
     const Acao *a=&j->acao;
@@ -270,13 +285,12 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
     int size=18;
     while(size>10 && medir_texto(p->nome,size)>158) size--;
     centro(p->nome,px+92,py+11,size,vez ? ouro : RAYWHITE);
-    DrawRectangle(px+34,py+36,138,22,bronze);
-    DrawRectangle(px+36,py+38,134,18,(Color){50,31,38,255});
-    int vida = p->vida_max>0 && vidaExibida>0 ? 134*vidaExibida/p->vida_max : 0;
-    DrawRectangle(px+36,py+38,vida,18,(Color){154,52,56,255});
-    DrawRectangle(px+36,py+38,vida,3,(Color){217,98,82,255});
-    desenhar_textura_em(sprites.coracao,(Rectangle){px+7,py+30,34,34},WHITE);
-    centro(TextFormat("%d / %d",(int)roundf(vidaExibida),p->vida_max),px+103,py+40,14,WHITE);
+    DrawRectangle(px+14,py+36,156,22,bronze);
+    DrawRectangle(px+16,py+38,152,18,(Color){50,31,38,255});
+    int vida = p->vida_max>0 && vidaExibida>0 ? 152*vidaExibida/p->vida_max : 0;
+    DrawRectangle(px+16,py+38,vida,18,(Color){154,52,56,255});
+    DrawRectangle(px+16,py+38,vida,3,(Color){217,98,82,255});
+    centro(TextFormat("%d / %d",(int)roundf(vidaExibida),p->vida_max),px+92,py+40,14,WHITE);
     mostrar_condicoes(p,r,px,py+74,vidaExibida,0,false);
     if (p->jogavel && p->caminho!=BASE) {
         DrawRectangle(px,py-24,184,24,noite);
@@ -313,7 +327,7 @@ static bool clique(Rectangle r) {
 
 static void seta(int x, int y, int sentido) {
     Rectangle r = {x-25,y-33,50,66};
-    bool sobre = CheckCollisionPointRec(GetMousePosition(),r);
+    bool sobre = !interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),r);
     moldura(r,sobre ? ouro : noite,bronze);
     Vector2 meio = {x+5*sentido,y};
     DrawLineEx((Vector2){x-5*sentido,y-11},meio,4,sobre ? noite : WHITE);
@@ -346,15 +360,15 @@ static bool selecionar(Equipe *e, int *foco, bool erro) {
     centro("M A N J U B A",640,30,19,ouro);
     centro("Monte sua equipe",640,65,43,WHITE);
     centro("Use as setas para escolher as classes. Você pode repetir heróis.",640,122,19,LIGHTGRAY);
-    if (IsKeyPressed(KEY_TAB)) *foco = (*foco+1)%MAX_JOGADORES;
-    editar_nome(e->heroi[*foco].nome);
+    if (!interacao_bloqueada && IsKeyPressed(KEY_TAB)) *foco = (*foco+1)%MAX_JOGADORES;
+    if (!interacao_bloqueada) editar_nome(e->heroi[*foco].nome);
     for (int i=0; i<MAX_JOGADORES; i++) {
         Escolha *h = &e->heroi[i];
         int x = 248+i*392;
         Rectangle painel = {x-182,174,364,296}, campo = {x-182,485,364,62};
         if (clique(campo)) *foco = i;
         int delta = 0;
-        if (*foco == i) delta = IsKeyPressed(KEY_RIGHT)-IsKeyPressed(KEY_LEFT);
+        if (!interacao_bloqueada && *foco == i) delta = IsKeyPressed(KEY_RIGHT)-IsKeyPressed(KEY_LEFT);
         if (clique((Rectangle){x-169,266,50,66})) delta = -1;
         if (clique((Rectangle){x+119,266,50,66})) delta = 1;
         if (delta) {
@@ -385,9 +399,9 @@ static bool selecionar(Equipe *e, int *foco, bool erro) {
     bool ok = equipe_valida(e);
     centro(erro ? "Falha ao iniciar. Tente novamente." : "Tab muda o campo   /   Até 12 caracteres por nome",640,568,17,erro ? RED : LIGHTGRAY);
     Rectangle iniciar = {460,610,360,65};
-    moldura(iniciar,!ok ? noite : CheckCollisionPointRec(GetMousePosition(),iniciar) ? RAYWHITE : ouro,bronze);
+    moldura(iniciar,!ok ? noite : (!interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),iniciar)) ? RAYWHITE : ouro,bronze);
     centro(ok ? "Iniciar partida" : "Preencha os três nomes",640,631,22,ok ? noite : LIGHTGRAY);
-    if (ok && (clique(iniciar) || IsKeyPressed(KEY_ENTER))) {
+    if (!interacao_bloqueada && ok && (clique(iniciar) || IsKeyPressed(KEY_ENTER))) {
         for (int i=0;i<MAX_JOGADORES;i++) {
             char *nome = e->heroi[i].nome;
             int n = strlen(nome);
@@ -402,10 +416,6 @@ static Rectangle area_carta(int i) {
     return (Rectangle){390+176*i,520,148,184};
 }
 
-static bool precisa_alvo(Carta c) {
-    return (c.tipo=='A' && !c.area) || c.habilidade==LUZ;
-}
-
 static void entrada(Jogo *j, Painel *ui) {
     int ids[CARTAS_MAO];
     int n=jogo_obter_mao_atual(j,ids);
@@ -414,25 +424,21 @@ static void entrada(Jogo *j, Painel *ui) {
     Vector2 m=GetMousePosition();
     for (int i=0;i<n;i++) {
         if (!CheckCollisionPointRec(m,area_carta(i))) continue;
-        if (precisa_alvo(j->cartas[ids[i]])) {
-            ui->selecionada=ui->selecionada==i+1 ? 0 : i+1;
-        } else if (jogo_usar_no_alvo(j,i+1,0)) {
-            ui->selecionada=0;
-            ui->restante=DURACAO;
-        }
+        ui->selecionada = ui->selecionada == i + 1 ? 0 : i + 1;
         return;
     }
     if (!ui->selecionada || ui->selecionada>n) return;
-    bool aliado=ids[ui->selecionada-1]==LUZ;
-    for (int i=0;i<(aliado?MAX_JOGADORES:j->batalha.quantidade_inimigos);i++) {
-        Personagem *p=alvo_vivo(&j->batalha,aliado,i);
-        if (!p) continue;
-        Rectangle r=retrato(j,p);
-        Rectangle barra={aliado?r.x-188:r.x+r.width+4,r.y+r.height/2-36,184,73};
-        if ((CheckCollisionPointRec(m,r)||CheckCollisionPointRec(m,barra)) &&
-            jogo_usar_no_alvo(j,ui->selecionada,i)) {
-            ui->selecionada=0;
-            ui->restante=DURACAO;
+    Personagem *atual = jogo_personagem_atual(j);
+    if (!atual) return;
+    Carta c = carta_do_heroi(j, atual, ids[ui->selecionada - 1]);
+    bool lado_aliado = c.tipo == 'C';
+    int total = lado_aliado ? MAX_JOGADORES : j->batalha.quantidade_inimigos;
+    for (int i = 0; i < total; i++) {
+        const Personagem *p = lado_aliado ? &j->batalha.jogadores[i] : &j->batalha.inimigos[i];
+        if (!alvo_valido_carta(c, atual, p)) continue;
+        if (mouse_sobre_personagem(j, p) && jogo_usar_no_alvo(j, ui->selecionada, i)) {
+            ui->selecionada = 0;
+            ui->restante = DURACAO;
             return;
         }
     }
@@ -494,8 +500,19 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
     int ids[CARTAS_MAO];
     int n=jogo_obter_mao_atual(j,ids);
     bool escolher=ui->selecionada>0 && ui->selecionada<=n;
-    bool aliado=escolher && ids[ui->selecionada-1]==LUZ;
+    Carta carta_sel = escolher ? carta_do_heroi(j, atual, ids[ui->selecionada - 1]) : (Carta){0};
     bool foco_alvo = !interacao_bloqueada && escolher && !animando;
+    bool grupo_hover = false;
+    if (foco_alvo && carta_sel.area) {
+        for (int lado = 0; lado < 2; lado++) {
+            int total = lado ? MAX_JOGADORES : j->batalha.quantidade_inimigos;
+            for (int i = 0; i < total; i++) {
+                const Personagem *p = lado ? &j->batalha.jogadores[i] : &j->batalha.inimigos[i];
+                if (alvo_valido_carta(carta_sel, atual, p) && mouse_sobre_personagem(j, p))
+                    grupo_hover = true;
+            }
+        }
+    }
     // Primeira passagem em 320x180. Segunda passagem para as legendas e a HUD.
     for (int mundo=1;mundo>=0;mundo--) {
         if (mundo) {
@@ -513,11 +530,12 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
                 int total=lado?MAX_JOGADORES:j->batalha.quantidade_inimigos;
                 for(int i=0;i<total;i++) {
                     Personagem *p=lado?&j->batalha.jogadores[i]:&j->batalha.inimigos[i];
-                    bool valido = foco_alvo && lado == aliado && p->vivo;
+                    bool valido = foco_alvo && alvo_valido_carta(carta_sel, atual, p);
                     if (mundo && foco_alvo && valido != (etapa == 1)) continue;
+                    bool sobre = valido && (carta_sel.area ? grupo_hover : mouse_sobre_personagem(j, p));
                     Texture2D tex=lado?(p->caminho?sprites.formas[p->caminho]:sprites.herois[p->classe]):p->especie==OGRO?sprites.chefe:
                         p->especie==XAMA?sprites.xama:p->especie==LANCEIRO?sprites.lanceiro:sprites.inimigo;
-                    desenhar_personagem(j,p,tex,p==atual,ui,valido,foco_alvo && !valido,mundo);
+                    desenhar_personagem(j,p,tex,p==atual,ui,sobre,foco_alvo && !valido,mundo);
                 }
             }
         }
@@ -537,7 +555,12 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
         if(j->acao.habilidade!=SOCO) usada=carta_do_heroi(j,j->acao.ator,j->acao.habilidade);
         const char *nome=j->acao.habilidade==SOCO ? (j->acao.nome_inimigo ? j->acao.nome_inimigo : "Turno inimigo") : usada.nome;
         centro(nome,640,54,20,WHITE);
-    } else if (escolher) centro(aliado?"Escolha um aliado":"Escolha um inimigo",640,54,20,ouro);
+    } else if (escolher) {
+        const char *aviso = carta_sel.tipo == 'C' ?
+            (carta_sel.habilidade == LUZ ? "Escolha um aliado" : "Confirme no herói") :
+            (carta_sel.area ? "Confirme nos inimigos" : "Escolha um inimigo");
+        centro(aviso, 640, 54, 20, ouro);
+    }
     else if (atual) centro(TextFormat("Vez de %s",atual->nome),640,54,20,WHITE);
     if (animando) animar(j,t,false);
     else desenhar_cartas(j,ui);
@@ -598,7 +621,7 @@ static Tela menu_inicial(Tela tela) {
         const char *passos[]={
             "Monte seu trio","Escolha as classes e dê um nome a cada herói.",
             "Use suas cartas","Passe o mouse para consultar o efeito.",
-            "Escolha o alvo","Para golpes individuais, clique na carta e no alvo.",
+            "Confirme o alvo","Clique na carta e confirme no alvo iluminado.",
             "Observe o inimigo","O próximo golpe aparece acima da barra de vida."
         };
         for(int i=0;i<4;i++) {
@@ -621,7 +644,7 @@ static void fundo_mapa(Texture2D fundo) {
     DrawRectangle(0,0,1280,720,(Color){9,13,23,175});
 }
 
-static Tela mapa(Jogo *j) {
+static bool desenhar_mapa(const Jogo *j, NivelId *escolhido) {
     static const Vector2 pontos[TOTAL_NIVEIS]={
         [CLAREIRA]={119,237},[FLORESTA]={325,177},[RUINAS]={325,297},
         [ACAMPAMENTO]={539,237},[PANTANO]={755,177},[TORRE]={755,297},
@@ -641,6 +664,7 @@ static Tela mapa(Jogo *j) {
     int qtd=0;
     for(int n=0;n<TOTAL_NIVEIS;n++) qtd+=!!nivel_disponivel(j->nivel,n);
     int ordem=0;
+    bool clicou = false;
     for(int n=0;n<TOTAL_NIVEIS;n++) {
         const Nivel *fase=&niveis[n];
         bool livre=nivel_disponivel(j->nivel,n);
@@ -670,22 +694,33 @@ static Tela mapa(Jogo *j) {
             texto_curto(lista,cx,565,16,460,WHITE);
         }
         bool entrar=botao_menu((Rectangle){cx-130,598,260,52},"Entrar",true);
-        if((entrar || clique(painel) || clique(no)) && jogo_entrar_nivel(j,n))
-            return n==ACAMPAMENTO ? POUSO : PARTIDA;
+        if(!clicou && (entrar || clique(painel) || clique(no))) {
+            *escolhido = (NivelId)n;
+            clicou = true;
+        }
     }
+    return clicou;
+}
+
+static Tela mapa(Jogo *j) {
+    NivelId destino = TOTAL_NIVEIS;
+    if (desenhar_mapa(j, &destino) && jogo_entrar_nivel(j, destino))
+        return destino == ACAMPAMENTO ? POUSO : PARTIDA;
     return MAPA;
 }
 
 typedef struct { int heroi; Caminho opcao; } EscolhaPouso;
+typedef enum { POUSO_NADA, POUSO_ABRIR_HEROI, POUSO_VOLTAR, POUSO_CONFIRMAR } EventoPouso;
 
-static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
+static EventoPouso desenhar_acampamento(const Jogo *j, EscolhaPouso *escolha, int *heroi_clicado) {
     desenhar_textura_em(sprites.fases[ACAMPAMENTO],(Rectangle){0,0,1280,720},WHITE);
     if (escolha->heroi<0) {
         moldura((Rectangle){280,26,720,108},noite,bronze);
         centro("Acampamento",640,42,32,ouro);
         centro("Escolha um herói para se especializar nesta viagem.",640,91,19,WHITE);
+        EventoPouso ev = POUSO_NADA;
         for(int i=0;i<3;i++) {
-            Personagem *p=&j->batalha.jogadores[i];
+            const Personagem *p=&j->batalha.jogadores[i];
             int x=250+i*390;
             Rectangle slot={x-180,416,360,166};
             bool livre=p->vivo && !p->caminho;
@@ -695,16 +730,16 @@ static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
             centro(classes[p->classe],x+58,472,18,WHITE);
             centro(TextFormat("%d / %d PV",p->vida,p->vida_max),x+58,504,16,WHITE);
             centro(livre?"Ver caminhos":"Indisponível",x+58,541,17,livre?ouro:GRAY);
-            if(livre && clique(slot)) {
-                escolha->heroi=i;
-                escolha->opcao=BASE;
+            if(ev == POUSO_NADA && livre && clique(slot)) {
+                *heroi_clicado = i;
+                ev = POUSO_ABRIR_HEROI;
             }
         }
         moldura((Rectangle){265,617,750,58},noite,bronze);
         centro("Descanso: até 18 PV para cada sobrevivente após a escolha.",640,637,18,WHITE);
-        return POUSO;
+        return ev;
     }
-    Personagem *p=&j->batalha.jogadores[escolha->heroi];
+    const Personagem *p=&j->batalha.jogadores[escolha->heroi];
     moldura((Rectangle){290,19,700,75},noite,bronze);
     centro(TextFormat("Caminho de %s",p->nome),640,39,29,ouro);
     for(int k=0;k<2;k++) {
@@ -729,16 +764,27 @@ static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
         }
         centro(escolha->opcao==c?"Selecionado":"Clique para selecionar",x,522,18,escolha->opcao==c?ouro:LIGHTGRAY);
     }
-    if(botao_menu((Rectangle){78,602,202,65},"Voltar",false)) {
-        *escolha=(EscolhaPouso){-1,BASE};
-        return POUSO;
-    }
+    if(botao_menu((Rectangle){78,602,202,65},"Voltar",false)) return POUSO_VOLTAR;
     if(escolha->opcao!=BASE) {
-        if(botao_menu((Rectangle){411,602,458,65},"Confirmar e descansar",true) &&
-           jogo_especializar(j,escolha->heroi,escolha->opcao) && jogo_descansar(j)) return MAPA;
+        if(botao_menu((Rectangle){411,602,458,65},"Confirmar e descansar",true)) return POUSO_CONFIRMAR;
     } else {
         moldura((Rectangle){411,602,458,65},noite,bronze);
         centro("Selecione um caminho",640,624,20,LIGHTGRAY);
+    }
+    return POUSO_NADA;
+}
+
+static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
+    int h = -1;
+    EventoPouso ev = desenhar_acampamento(j, escolha, &h);
+    if (ev == POUSO_ABRIR_HEROI) {
+        escolha->heroi = h;
+        escolha->opcao = BASE;
+    } else if (ev == POUSO_VOLTAR) {
+        *escolha = (EscolhaPouso){-1, BASE};
+    } else if (ev == POUSO_CONFIRMAR &&
+               jogo_especializar(j, escolha->heroi, escolha->opcao) && jogo_descansar(j)) {
+        return MAPA;
     }
     return POUSO;
 }
@@ -798,6 +844,38 @@ static void tratar_escape(const Jogo *jogo, Tela *tela, bool *pausado, bool *err
     }
 }
 
+#define MEIA_TRANSICAO 0.20f
+
+typedef enum {
+    TRANSICAO_NENHUMA = 0,
+    TRANSICAO_TELA,
+    TRANSICAO_INICIAR_CAMPANHA,
+    TRANSICAO_ENTRAR_NIVEL,
+    TRANSICAO_HEROI_POUSO,
+    TRANSICAO_CONFIRMAR_POUSO,
+    TRANSICAO_RESULTADO,
+    TRANSICAO_FIM_PARTIDA
+} TipoTransicao;
+
+typedef struct {
+    TipoTransicao tipo;
+    int fase; // 0 = inativa, 1 = escurecendo, 2 = clareando
+    float progresso;
+    Tela destino;
+    NivelId nivel;
+    int heroi;
+} Transicao;
+
+static void iniciar_transicao(Transicao *tr, TipoTransicao tipo, Tela destino, NivelId nivel, int heroi) {
+    if (tr->fase == 1) return;
+    tr->tipo = tipo;
+    tr->destino = destino;
+    tr->nivel = nivel;
+    tr->heroi = heroi;
+    tr->fase = 1;
+    tr->progresso = 0.0f;
+}
+
 void loop_jogo(Jogo *jogo,bool teste){
     Equipe equipe = {{{GUERREIRO,""},{ARQUEIRO,""},{MAGO,""}}};
     int foco = 0;
@@ -805,6 +883,8 @@ void loop_jogo(Jogo *jogo,bool teste){
     Tela tela = MENU;
     bool erro = false;
     bool pausado = false;
+    bool mostrando_resultado = false;
+    Transicao transicao = {.fase = 2, .progresso = 0.0f};
     Painel ui={0};
     float timer = 0;
     Color background = (Color){18, 20, 26, 255};
@@ -817,75 +897,160 @@ void loop_jogo(Jogo *jogo,bool teste){
         for(int i=0;i<3;i++) jogo->batalha.jogadores[i].vida-=23;
         tela=POUSO;
     }
+    (void)mapa;
+    (void)acampamento;
     while (tela!=SAIR && !WindowShouldClose()){
-        if (IsKeyPressed(KEY_ESCAPE)) tratar_escape(jogo, &tela, &pausado, &erro, &ui, &escolha);
+        bool em_fade = transicao.fase != 0;
+        if (!em_fade && IsKeyPressed(KEY_ESCAPE)) {
+            if (!pausado && (tela == INSTRUCOES || tela == EQUIPE)) {
+                iniciar_transicao(&transicao, TRANSICAO_TELA, MENU, TOTAL_NIVEIS, -1);
+            } else if (!pausado && tela == POUSO && escolha.heroi >= 0) {
+                iniciar_transicao(&transicao, TRANSICAO_HEROI_POUSO, POUSO, TOTAL_NIVEIS, -1);
+            } else {
+                tratar_escape(jogo, &tela, &pausado, &erro, &ui, &escolha);
+            }
+        }
 
         BeginDrawing();
 
         ClearBackground(background);
 
         if (tela==MENU || tela==INSTRUCOES) {
-            tela=menu_inicial(tela);
-            EndDrawing();
-            continue;
-        }
-        if (tela==EQUIPE) {
-            if (selecionar(&equipe,&foco,erro)) {
-                erro = !jogo_inicializar_campanha(jogo,&equipe);
-                if (!erro) { tela=MAPA; escolha=(EscolhaPouso){-1,BASE}; }
-                ui=(Painel){0};
-                timer = 0;
-            }
-            if (tela==EQUIPE && botao_menu((Rectangle){65,614,190,56},"Voltar",false)) {
-                tela=MENU;
-                erro=false;
-            }
-            EndDrawing();
-            continue;
-        }
-        if (tela==MAPA || tela==POUSO) {
-            interacao_bloqueada = pausado;
-            Tela proxima = tela==MAPA ? mapa(jogo) : acampamento(jogo,&escolha);
+            interacao_bloqueada = em_fade;
+            Tela proxima = menu_inicial(tela);
             interacao_bloqueada = false;
-            if (!pausado) tela = proxima;
-            else aplicar_acao_pausa(menu_pausa(), jogo, &tela, &pausado, &ui, &escolha, &timer);
-            EndDrawing();
-            continue;
-        }
-        EstadoJogo estado = jogo_obter_estado(jogo);
-
-        if (estado==JOGO_EM_ANDAMENTO || ui.restante>0) {
-            if (!pausado && ui.restante<=0) {
-                if (jogo_eh_turno_jogador(jogo)) entrada(jogo,&ui);
-                else {
-                    timer+=GetFrameTime();
-                    if (timer>=0.40f && jogo_executar_turno_inimigo(jogo)) {
-                        ui.restante=DURACAO;
-                        timer=0;
+            if (proxima != tela)
+                iniciar_transicao(&transicao, TRANSICAO_TELA, proxima, TOTAL_NIVEIS, -1);
+        } else if (tela==EQUIPE) {
+            interacao_bloqueada = em_fade;
+            if (selecionar(&equipe,&foco,erro))
+                iniciar_transicao(&transicao, TRANSICAO_INICIAR_CAMPANHA, MAPA, TOTAL_NIVEIS, -1);
+            if (botao_menu((Rectangle){65,614,190,56},"Voltar",false))
+                iniciar_transicao(&transicao, TRANSICAO_TELA, MENU, TOTAL_NIVEIS, -1);
+            interacao_bloqueada = false;
+        } else if (tela==MAPA) {
+            interacao_bloqueada = pausado || em_fade;
+            NivelId destino = TOTAL_NIVEIS;
+            if (desenhar_mapa(jogo, &destino))
+                iniciar_transicao(&transicao, TRANSICAO_ENTRAR_NIVEL, PARTIDA, destino, -1);
+            interacao_bloqueada = false;
+        } else if (tela==POUSO) {
+            interacao_bloqueada = pausado || em_fade;
+            int heroi_clicado = -1;
+            EventoPouso ev = desenhar_acampamento(jogo, &escolha, &heroi_clicado);
+            interacao_bloqueada = false;
+            if (ev == POUSO_ABRIR_HEROI)
+                iniciar_transicao(&transicao, TRANSICAO_HEROI_POUSO, POUSO, TOTAL_NIVEIS, heroi_clicado);
+            else if (ev == POUSO_VOLTAR)
+                iniciar_transicao(&transicao, TRANSICAO_HEROI_POUSO, POUSO, TOTAL_NIVEIS, -1);
+            else if (ev == POUSO_CONFIRMAR)
+                iniciar_transicao(&transicao, TRANSICAO_CONFIRMAR_POUSO, MAPA, TOTAL_NIVEIS, -1);
+        } else {
+            EstadoJogo estado = jogo_obter_estado(jogo);
+            if (!mostrando_resultado) {
+                if (!pausado && !em_fade && estado == JOGO_EM_ANDAMENTO && ui.restante <= 0) {
+                    if (jogo_eh_turno_jogador(jogo)) entrada(jogo,&ui);
+                    else {
+                        timer+=GetFrameTime();
+                        if (timer>=0.40f && jogo_executar_turno_inimigo(jogo)) {
+                            ui.restante=DURACAO;
+                            timer=0;
+                        }
                     }
                 }
-            }
-            interacao_bloqueada = pausado;
-            desenhar_arena(jogo,&ui);
-            interacao_bloqueada = false;
-            if (!pausado) ui.restante=fmaxf(0,ui.restante-GetFrameTime());
-        }
-        else {
-            bool proximo = estado == JOGO_VITORIA_COMBATE;
-            desenhar_textura_em(sprites.background,(Rectangle){0,0,1280,720},WHITE);
-            DrawRectangle(0,0,1280,720,(Color){10,13,22,148});
-            moldura((Rectangle){310,245,660,215},noite,ouro);
-            centro(estado==JOGO_DERROTA ? "Derrota" : proximo ? "Combate vencido!" : "Vitória!",640,289,46,ouro);
-            centro(proximo ? "Clique para avançar" : "Clique para voltar ao menu",640,380,23,WHITE);
-            if (!pausado && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                if (proximo) tela=MAPA;
-                else {
-                    jogo_finalizar(jogo);
-                    tela = MENU;
+                interacao_bloqueada = pausado || em_fade;
+                desenhar_arena(jogo,&ui);
+                interacao_bloqueada = false;
+                if (!pausado) ui.restante=fmaxf(0,ui.restante-GetFrameTime());
+                if (estado != JOGO_EM_ANDAMENTO && ui.restante <= 0 && !em_fade)
+                    iniciar_transicao(&transicao, TRANSICAO_RESULTADO, PARTIDA, TOTAL_NIVEIS, -1);
+            } else {
+                bool proximo = estado == JOGO_VITORIA_COMBATE;
+                desenhar_textura_em(sprites.background,(Rectangle){0,0,1280,720},WHITE);
+                DrawRectangle(0,0,1280,720,(Color){10,13,22,148});
+                moldura((Rectangle){310,245,660,215},noite,ouro);
+                centro(estado==JOGO_DERROTA ? "Derrota" : proximo ? "Combate vencido!" : "Vitória!",640,289,46,ouro);
+                centro(proximo ? "Clique para avançar" : "Clique para voltar ao menu",640,380,23,WHITE);
+                if (!pausado && !em_fade && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                    if (proximo) iniciar_transicao(&transicao, TRANSICAO_TELA, MAPA, TOTAL_NIVEIS, -1);
+                    else iniciar_transicao(&transicao, TRANSICAO_FIM_PARTIDA, MENU, TOTAL_NIVEIS, -1);
                 }
             }
         }
-        if (pausado) aplicar_acao_pausa(menu_pausa(), jogo, &tela, &pausado, &ui, &escolha, &timer);
+
+        if (pausado && (tela == MAPA || tela == POUSO || tela == PARTIDA)) {
+            interacao_bloqueada = em_fade;
+            AcaoPausa acao = menu_pausa();
+            interacao_bloqueada = false;
+            if (acao == PAUSA_CONTINUAR) pausado = false;
+            else if (acao == PAUSA_MENU) iniciar_transicao(&transicao, TRANSICAO_FIM_PARTIDA, MENU, TOTAL_NIVEIS, -1);
+            else if (acao == PAUSA_SAIR) iniciar_transicao(&transicao, TRANSICAO_TELA, SAIR, TOTAL_NIVEIS, -1);
+        }
+
+        if (transicao.fase != 0) {
+            float dt = GetFrameTime();
+            if (dt <= 0.0f) dt = 1.0f / 60.0f;
+            transicao.progresso = fminf(1.0f, transicao.progresso + dt / MEIA_TRANSICAO);
+            float p = transicao.progresso;
+            float s = p * p * (3.0f - 2.0f * p);
+            float opacidade = transicao.fase == 1 ? s : (1.0f - s);
+            DrawRectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, (Color){6, 8, 14, (unsigned char)roundf(255.0f * opacidade)});
+            if (transicao.progresso >= 1.0f) {
+                if (transicao.fase == 1) {
+                    switch (transicao.tipo) {
+                        case TRANSICAO_TELA:
+                            tela = transicao.destino;
+                            if (tela == MENU) { erro = false; pausado = false; }
+                            if (tela == MAPA) mostrando_resultado = false;
+                            break;
+                        case TRANSICAO_INICIAR_CAMPANHA:
+                            erro = !jogo_inicializar_campanha(jogo, &equipe);
+                            if (!erro) {
+                                tela = MAPA;
+                                escolha = (EscolhaPouso){-1, BASE};
+                                mostrando_resultado = false;
+                            }
+                            ui = (Painel){0};
+                            timer = 0;
+                            break;
+                        case TRANSICAO_ENTRAR_NIVEL:
+                            if (jogo_entrar_nivel(jogo, transicao.nivel)) {
+                                tela = transicao.nivel == ACAMPAMENTO ? POUSO : PARTIDA;
+                                mostrando_resultado = false;
+                                ui = (Painel){0};
+                                timer = 0;
+                            }
+                            break;
+                        case TRANSICAO_HEROI_POUSO:
+                            escolha.heroi = transicao.heroi;
+                            escolha.opcao = BASE;
+                            break;
+                        case TRANSICAO_CONFIRMAR_POUSO:
+                            if (jogo_especializar(jogo, escolha.heroi, escolha.opcao) && jogo_descansar(jogo))
+                                tela = MAPA;
+                            break;
+                        case TRANSICAO_RESULTADO:
+                            mostrando_resultado = true;
+                            break;
+                        case TRANSICAO_FIM_PARTIDA:
+                            aplicar_acao_pausa(PAUSA_MENU, jogo, &tela, &pausado, &ui, &escolha, &timer);
+                            mostrando_resultado = false;
+                            break;
+                        default:
+                            break;
+                    }
+                    if (tela == SAIR) {
+                        transicao.fase = 0;
+                    } else {
+                        transicao.fase = 2;
+                        transicao.progresso = 0.0f;
+                    }
+                } else {
+                    transicao.fase = 0;
+                    transicao.tipo = TRANSICAO_NENHUMA;
+                }
+            }
+        }
         EndDrawing();
     }
     interacao_bloqueada = false;

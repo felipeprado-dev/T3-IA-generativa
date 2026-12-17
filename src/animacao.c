@@ -274,8 +274,9 @@ void mostrar_condicoes(const Personagem *p,Rectangle r,int x,int y,float vida,fl
             if(h>32) icone_efeito(GELO,cx-14,base-h/2-14,4);
         }
         if (s[ESCUDO]) {
+            int esc_w = s[ESCUDO] * 19 > 152 ? 152 : s[ESCUDO] * 19;
             DrawCircleLines(cx,cy,r.width/2,paleta[ESCUDO]);
-            DrawRectangle(x+36,y-20,s[ESCUDO]*16,4,paleta[ESCUDO]);
+            DrawRectangle(x+16,y-20,esc_w,4,paleta[ESCUDO]);
         }
         if (s[MARCA]) mira(cx,cy,39);
         if (s[INSTINTO]) DrawCircleV((Vector2){cx+62,cy},18,Fade(paleta[INSTINTO],0.4f));
