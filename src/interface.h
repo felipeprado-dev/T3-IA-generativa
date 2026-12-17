@@ -5,7 +5,10 @@
 #include "jogo.h"
 
 typedef struct {
-    Texture2D background;
+    Texture2D formas[TOTAL_CAMINHOS], especiais[12];
+    Texture2D fases[TOTAL_NIVEIS];
+    Texture2D background, clareira, lanceiro, xama;
+    RenderTexture2D mundo;
     Texture2D herois[NUM_CLASSES];
     Texture2D inimigo;
     Texture2D chefe;
@@ -20,6 +23,6 @@ typedef struct {
 /* Recebe o endereço do jogo e inicializa a interface, criando a janela e preparando a seleção */
 int interface_inicializar(Jogo *jogo); 
 void interface_finalizar(Jogo *jogo);
-void loop_jogo(Jogo *jogo);
+void loop_jogo(Jogo *jogo,bool teste);
 
 #endif

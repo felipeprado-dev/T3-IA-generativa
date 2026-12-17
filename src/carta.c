@@ -4,7 +4,7 @@
 #include <string.h>
 
 Carta criar_carta(const char* nome, const char* descricao, char tipo, int area, int efeito){
-    Carta carta_nova;
+    Carta carta_nova = {0};
     snprintf(carta_nova.nome, sizeof carta_nova.nome, "%s", nome);
     snprintf(carta_nova.descricao, sizeof carta_nova.descricao, "%s", descricao);
     carta_nova.tipo = tipo;

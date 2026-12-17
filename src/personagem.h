@@ -3,8 +3,23 @@
 #define personagem_h
 
 typedef enum { GUERREIRO, ARQUEIRO, MAGO, NUM_CLASSES, SEM_CLASSE } ClasseHeroi;
+typedef enum { ERRANTE, LANCEIRO, XAMA, OGRO } TipoInimigo;
+
+typedef enum {
+    GELO, IMUNE, FOGO, VENENO, SANGUE, VULNERAVEL,
+    FRAQUEZA, MARCA, CARGA, ESCUDO, INSTINTO, TOTAL_EFEITOS
+} Condicao;
+
+typedef enum Caminho {
+    BASE, BERSERKER, TEMPLARIO, ASSASSINO, SNIPER, AJUDANTE, VAMPIRA, TOTAL_CAMINHOS
+} Caminho;
 
 typedef struct Personagem {
+    Caminho caminho;
+    TipoInimigo especie;
+    int passo;
+    const char *intencao;
+    int status[TOTAL_EFEITOS]; // turnos, cargas ou pontos de escudo
     ClasseHeroi classe;
     char nome[50];
     int vida;

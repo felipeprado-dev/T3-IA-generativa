@@ -47,3 +47,9 @@ EstadoBatalha verificar_fim_batalha(Batalha* b){
     return b->estado;   
 
 }
+Personagem *alvo_vivo(Batalha *b, int aliado, int indice) {
+    if (!b || indice < 0 || indice >= (aliado ? b->quantidade_jogadores : b->quantidade_inimigos))
+        return NULL;
+    Personagem *p = aliado ? &b->jogadores[indice] : &b->inimigos[indice];
+    return p->vivo ? p : NULL;
+}

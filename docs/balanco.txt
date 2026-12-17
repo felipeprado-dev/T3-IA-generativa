@@ -1,0 +1,52 @@
+27 formacoes ordenadas x 4 rotas x sementes de 0 a 99. G = guerreiro, A = arqueiro, M = mago.
+Base: vitorias por formacao em 400 campanhas sem especializacao.
+GGG 400
+AGG 400
+MGG 400
+GAG 400
+AAG 355
+MAG 386
+GMG 400
+AMG 395
+MMG 399
+GGA 400
+AGA 393
+MGA 396
+GAA 399
+AAA 141
+MAA 312
+GMA 399
+AMA 357
+MMA 383
+GGM 400
+AGM 395
+MGM 400
+GAM 393
+AAM 254
+MAM 357
+GMM 400
+AMM 370
+MMM 345
+Base: 10800 campanhas, 49500 cartas de cura usadas.
+Floresta-Pantano   2700 chegaram ao chefe, 2500/2700 venceram.
+Ruinas-Pantano     2700 chegaram ao chefe, 2493/2700 venceram.
+Floresta-Torre     2700 chegaram ao chefe, 2518/2700 venceram.
+Ruinas-Torre       2700 chegaram ao chefe, 2518/2700 venceram.
+Cada par usa mesma semente, rota e trio. Especializa somente o heroi vivo selecionado no acampamento.
+Classes repetidas geram um par por posicao viva. As bases podem se repetir. Ganhos/perdas = reversoes.
+Berserker  10800 pares | base 10710 | ramo 10759 | ganhos   75 | perdas   26 | +0.45 pp
+Templario  10800 pares | base 10710 | ramo 10783 | ganhos   74 | perdas    1 | +0.68 pp
+Assassino  10800 pares | base  9237 | ramo  9854 | ganhos  874 | perdas  257 | +5.71 pp
+Sniper     10800 pares | base  9237 | ramo 10217 | ganhos 1118 | perdas  138 | +9.07 pp
+Ajudante   10800 pares | base 10140 | ramo 10725 | ganhos  594 | perdas    9 | +5.42 pp
+Vampira    10800 pares | base 10140 | ramo 10766 | ganhos  638 | perdas   12 | +5.80 pp
+Trios da mesma classe: campanhas vencidas ao especializar uma posicao por vez.
+Berserker  1200/1200
+Templario  1200/1200
+Assassino  668/1200
+Sniper     884/1200
+Ajudante   1192/1200
+Vampira    1199/1200
+Combates que atingiram 300 acoes sem desfecho: 0
+Heuristica fixa: prioriza abates, area e controle; considera cura com ate metade da vida.
+Os resultados dependem do rand() da plataforma. Nao estimam o desempenho de jogadores humanos.

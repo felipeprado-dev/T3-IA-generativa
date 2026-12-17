@@ -1,4 +1,6 @@
 #include "interface.h"
+#include "animacao.h"
+#include <math.h>
 #include <raylib.h>
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +13,8 @@ static Sprites sprites;
 static Texture2D recorte(Image folha, Rectangle area, bool espelhar) {
     Image parte = ImageFromImage(folha, area);
     if (espelhar) ImageFlipHorizontal(&parte);
+    // A arte da mão usa 56 pixels, ampliados sem interpolação.
+    if (folha.width==1619 || folha.width==1254) ImageResizeNN(&parte,56,56);
     Texture2D textura = LoadTextureFromImage(parte);
     UnloadImage(parte);
     return textura;
@@ -18,9 +22,11 @@ static Texture2D recorte(Image folha, Rectangle area, bool espelhar) {
 
 static bool carregar_sprites(void) {
     Image atores = LoadImage("assets/medieval/atores.png");
+    Image novas = LoadImage("assets/medieval/habilidades.png");
     Image cartas = LoadImage("assets/medieval/cartas.png");
     sprites.background = LoadTexture("assets/medieval/fundo.png");
-    if (!atores.data || !cartas.data || !sprites.background.id) {
+    if (!novas.data || !atores.data || !cartas.data || !sprites.background.id) {
+        if (novas.data) UnloadImage(novas);
         if (atores.data) UnloadImage(atores);
         if (cartas.data) UnloadImage(cartas);
         if (sprites.background.id) UnloadTexture(sprites.background);
@@ -35,15 +41,62 @@ static bool carregar_sprites(void) {
     UnloadImage(atores);
     const int y[] = {0,323,630,971};
     for (int i=0; i<NUM_CARTAS; i++) {
-        int linha=i/POR_CLASSE, col=i%POR_CLASSE;
+        // Reaproveita o alvo, floco e raio da folha medieval.
+        const int arte[]={0,1,2,3,4,5,7,6,8,9,12,11,10,13,14};
+        int linha=arte[i]/POR_CLASSE, col=arte[i]%POR_CLASSE;
         Rectangle area={col*cartas.width/5+4,y[linha]+4,cartas.width/5-8,y[linha+1]-y[linha]-8};
-        sprites.cartas[i]=recorte(cartas,area,false);
+        int k=i==QUEBRA?0:i==FORTALEZA?1:i==VENENOSA?2:i==NEVASCA?3:-1;
+        if (k>=0) {
+            int w=novas.width/2, h=novas.height/2;
+            sprites.cartas[i]=recorte(novas,(Rectangle){(k%2)*w,(k/2)*h,w,h},false);
+        } else sprites.cartas[i]=recorte(cartas,area,false);
     }
+    UnloadImage(novas);
     UnloadImage(cartas);
-    return true;
+    Image dupla=LoadImage("assets/medieval/inimigos.png");
+    if (!dupla.data) return false;
+    sprites.lanceiro=recorte(dupla,(Rectangle){85,115,686,668},false);
+    sprites.xama=recorte(dupla,(Rectangle){962,115,666,668},false);
+    UnloadImage(dupla);
+    sprites.clareira=LoadTexture("assets/medieval/clareira.png");
+    Image folha=LoadImage("assets/medieval/fases.png");
+    if (!folha.data) return false;
+    const NivelId ordem[]={FLORESTA,RUINAS,PANTANO,TORRE,NIVEL_FORTALEZA,TRONO};
+    for(int i=0;i<6;i++) {
+        int w=folha.width/2, h=folha.height/3;
+        sprites.fases[ordem[i]]=recorte(folha,(Rectangle){(i%2)*w+3,(i/2)*h+3,w-6,h-6},false);
+    }
+    UnloadImage(folha);
+    sprites.fases[CLAREIRA]=sprites.clareira;
+    sprites.fases[ACAMPAMENTO]=LoadTexture("assets/medieval/acampamento.png");
+    if (!sprites.fases[ACAMPAMENTO].id) return false;
+    Image formas=LoadImage("assets/medieval/caminhos.png");
+    Image especiais=LoadImage("assets/medieval/especiais.png");
+    if(!formas.data || !especiais.data) return false;
+    const Rectangle caixas[]={{61,14,440,440},{544,30,424,424},{1034,46,408,408},
+                              {38,527,448,448},{534,531,444,444},{1037,557,416,416}};
+    for(int i=0;i<6;i++) sprites.formas[i+1]=recorte(formas,caixas[i],false);
+    for(int i=0;i<12;i++) {
+        int w=especiais.width/4,h=especiais.height/3;
+        Image parte=ImageFromImage(especiais,(Rectangle){(i%4)*w+4,(i/4)*h+4,w-8,h-8});
+        ImageResizeNN(&parte,56,56);
+        sprites.especiais[i]=LoadTextureFromImage(parte);
+        UnloadImage(parte);
+    }
+    UnloadImage(especiais);
+    UnloadImage(formas);
+    sprites.mundo=LoadRenderTexture(320,180);
+    SetTextureFilter(sprites.mundo.texture,TEXTURE_FILTER_POINT);
+    return sprites.clareira.id && sprites.mundo.id;
 }
 
 static void descarregar_sprites(void) {
+    for(int i=1;i<TOTAL_CAMINHOS;i++) UnloadTexture(sprites.formas[i]);
+    for(int i=0;i<12;i++) UnloadTexture(sprites.especiais[i]);
+    UnloadRenderTexture(sprites.mundo);
+    for(int n=0;n<TOTAL_NIVEIS;n++) UnloadTexture(sprites.fases[n]);
+    UnloadTexture(sprites.lanceiro);
+    UnloadTexture(sprites.xama);
     UnloadTexture(sprites.background);
     UnloadTexture(sprites.coracao);
     for (int i = 0; i < NUM_CLASSES; i++) {
@@ -51,7 +104,7 @@ static void descarregar_sprites(void) {
     }
     UnloadTexture(sprites.inimigo);
     UnloadTexture(sprites.chefe);
-    for (int i = 0; i < POR_CLASSE; i++) {
+    for (int i = 0; i < NUM_CARTAS; i++) {
         UnloadTexture(sprites.cartas[i]);
     }
 }
@@ -79,7 +132,7 @@ void interface_finalizar(Jogo *jogo){
     return;
 }
 
-static const char *classes[] = {"Guerreiro", "Arqueiro", "Mago"};
+static const char *classes[] = {"Guerreiro", "Caçador", "Mago"};
 static const Color cores[] = {{222,161,111,255},{141,195,151,255},{194,160,216,255}};
 static const Color noite = {24,27,38,244}, ouro = {238,204,144,255};
 
@@ -100,23 +153,73 @@ static void moldura(Rectangle r, Color fundo, Color borda) {
     }
 }
 
-static void desenhar_personagem(const Personagem* p, Texture2D sprite, int x, int y, int tam, int vez, bool aliado) {
-    int px = aliado ? x-188 : x+tam+4, py = y+tam/2-36;
-    DrawEllipse(x+tam/2,y+tam-6,tam*0.40f,8,(Color){9,12,18,125});
-    desenhar_textura_em(sprite,(Rectangle){x,y,tam,tam},p->vivo ? WHITE : DARKGRAY);
+typedef struct {
+    int selecionada;
+    float restante;
+} Painel;
+
+static float progresso(const Painel *ui) {
+    return 1.0f-ui->restante/DURACAO;
+}
+
+static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sprite,
+                                 int vez, const Painel *ui, bool valido, bool mundo) {
+    Rectangle r=retrato(j,p);
+    int x=r.x, y=r.y, tam=r.width;
+    int px = p->jogavel ? x-188 : x+tam+4, py = y+tam/2-36;
+    float t=progresso(ui);
+    float vidaExibida=p->vida;
+    const Acao *a=&j->acao;
+    if (ui->restante>0) {
+
+        for (int k=0;k<a->quantidade;k++) {
+            Evento e=a->eventos[k];
+            if (e.alvo!=p) continue;
+            if (e.cor!=BLOQUEADO && e.cor!=QUEBROU && !(e.cor==ESCUDO && a->habilidade!=FORTALEZA))
+                vidaExibida-=e.valor*(1-fminf(1,fmaxf(0,(t-0.28f)*2.5f)));
+            if (e.valor<0 && t>0.3f && t<0.53f) r.x+=(p->jogavel?-1:1)*9;
+        }
+        if (a->ator==p && (a->habilidade==INVESTIDA || a->habilidade==ESPADADA)) {
+            float d=sinf(3.14159f*fminf(1,t*1.6f));
+            r.x+=d*(a->habilidade==INVESTIDA ? 358 : 77);
+            if (mundo && a->habilidade==INVESTIDA)
+                for(int k=1;k<=3;k++) desenhar_textura_em(sprite,(Rectangle){r.x-26*k*d,y,tam,tam},Fade(WHITE,0.17f));
+        }
+    }
+    if (mundo) {
+        // A base dos pés acompanha o deslocamento e projeta sombra no gramado.
+        int chao=r.y+tam-4;
+        DrawEllipse(r.x+tam/2,chao,tam*0.40f,10,(Color){13,18,14,140});
+        DrawEllipse(r.x+tam/2,chao-2,tam*0.30f,5,(Color){9,12,9,170});
+        desenhar_textura_em(sprite,r,vidaExibida>0 ? WHITE : DARKGRAY);
+        if (valido) DrawRectangleLinesEx(r,CheckCollisionPointRec(GetMousePosition(),r)?8:4,ouro);
+        float gelo=ui->restante>0 && a->habilidade==PRISAO && a->eventos[0].alvo==p ?
+            fminf(1,fmaxf(0,(t-0.28f)*2.6f)) : 1;
+        mostrar_condicoes(p,r,px,py+74,vidaExibida,gelo,true);
+        return;
+    }
     moldura((Rectangle){px,py,184,73},noite,vez ? ouro : bronze);
     int size=18;
     while(size>10 && MeasureText(p->nome,size)>158) size--;
     centro(p->nome,px+92,py+11,size,vez ? ouro : RAYWHITE);
     DrawRectangle(px+34,py+36,138,22,bronze);
     DrawRectangle(px+36,py+38,134,18,(Color){50,31,38,255});
-    int vida = p->vida_max>0 && p->vida>0 ? 134*p->vida/p->vida_max : 0;
+    int vida = p->vida_max>0 && vidaExibida>0 ? 134*vidaExibida/p->vida_max : 0;
     DrawRectangle(px+36,py+38,vida,18,(Color){154,52,56,255});
     DrawRectangle(px+36,py+38,vida,3,(Color){217,98,82,255});
     desenhar_textura_em(sprites.coracao,(Rectangle){px+7,py+30,34,34},WHITE);
-    centro(TextFormat("%d / %d",p->vida,p->vida_max),px+103,py+40,14,WHITE);
+    centro(TextFormat("%d / %d",(int)roundf(vidaExibida),p->vida_max),px+103,py+40,14,WHITE);
+    mostrar_condicoes(p,r,px,py+74,vidaExibida,0,false);
+    if (p->jogavel && p->caminho!=BASE) {
+        DrawRectangle(px,py-24,184,24,noite);
+        centro(nome_caminho(p->caminho),px+92,py-20,16,ouro);
+    }
+    if (!p->jogavel && p->vivo && p->intencao) {
+        DrawRectangle(px,py-25,184,24,noite);
+        centro(TextFormat("A seguir: %s",p->intencao),px+92,py-21,15,ouro);
+    }
     if (vez) {
-        centro("V E Z",px+92,py-20,16,ouro);
+        if (p->jogavel && !p->caminho) centro("V E Z",px+92,py-20,16,ouro);
         DrawRectangle(px+56,py+69,72,4,ouro);
     }
 }
@@ -184,7 +287,8 @@ static bool selecionar(Equipe *e, int *foco, bool erro) {
         desenhar_textura_em(sprites.herois[h->classe],(Rectangle){x-84,228,168,168},WHITE);
         seta(x-144,299,-1);
         seta(x+144,299,1);
-        centro(classes[h->classe],x,415,29,WHITE);
+        centro(classes[h->classe],x,403,25,WHITE);
+        centro(TextFormat("%d PV",vida_classe[h->classe]),x,435,17,ouro);
         moldura(campo,noite,*foco==i ? ouro : bronze);
         int tam = 23;
         while (tam>12 && MeasureText(h->nome,tam)>320) tam--;
@@ -209,124 +313,432 @@ static bool selecionar(Equipe *e, int *foco, bool erro) {
     return false;
 }
 
-static void desenhar_cartas(Jogo *jogo){
-    int largc = 148;
-    int altc = 184;
-    int espaco = 28;
-    int total_larg = CARTAS_MAO * largc + (CARTAS_MAO - 1) * espaco;
-    int xc = (WINDOW_WIDTH - total_larg) / 2;
-    int yc = WINDOW_HEIGHT - altc - 16;
+static Rectangle area_carta(int i) {
+    return (Rectangle){390+176*i,520,148,184};
+}
 
-    int cartas_ids[CARTAS_MAO];
-    int qtd = jogo_obter_mao_atual(jogo, cartas_ids);
-    Vector2 mouse = GetMousePosition();
+static bool precisa_alvo(Carta c) {
+    return (c.tipo=='A' && !c.area) || c.habilidade==LUZ;
+}
 
-    for(int i = 0; i < qtd; i++){
-        int id = cartas_ids[i];
-        Carta c = jogo_obter_carta(jogo, id);
-        int x = xc + i * (largc + espaco);
-        Rectangle carta = (Rectangle){(float)x, (float)yc, (float)largc, (float)altc};
-        bool em_cima = CheckCollisionPointRec(mouse, carta);
-
-        if (em_cima) {
-            carta.y -= 10.0f;
+static void entrada(Jogo *j, Painel *ui) {
+    int ids[CARTAS_MAO];
+    int n=jogo_obter_mao_atual(j,ids);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) ui->selecionada=0;
+    if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
+    Vector2 m=GetMousePosition();
+    for (int i=0;i<n;i++) {
+        if (!CheckCollisionPointRec(m,area_carta(i))) continue;
+        if (precisa_alvo(j->cartas[ids[i]])) {
+            ui->selecionada=ui->selecionada==i+1 ? 0 : i+1;
+        } else if (jogo_usar_no_alvo(j,i+1,0)) {
+            ui->selecionada=0;
+            ui->restante=DURACAO;
         }
+        return;
+    }
+    if (!ui->selecionada || ui->selecionada>n) return;
+    bool aliado=ids[ui->selecionada-1]==LUZ;
+    for (int i=0;i<(aliado?MAX_JOGADORES:j->batalha.quantidade_inimigos);i++) {
+        Personagem *p=alvo_vivo(&j->batalha,aliado,i);
+        if (!p) continue;
+        Rectangle r=retrato(j,p);
+        Rectangle barra={aliado?r.x-188:r.x+r.width+4,r.y+r.height/2-36,184,73};
+        if ((CheckCollisionPointRec(m,r)||CheckCollisionPointRec(m,barra)) &&
+            jogo_usar_no_alvo(j,ui->selecionada,i)) {
+            ui->selecionada=0;
+            ui->restante=DURACAO;
+            return;
+        }
+    }
+}
 
-        int meio=x+largc/2;
-        moldura(carta,noite,em_cima ? ouro : bronze);
-        desenhar_textura_em(sprites.cartas[id],(Rectangle){x+18,carta.y+9,112,112},WHITE);
+static int variante(const Personagem *p,int id) {
+    if (!p->caminho) return -1;
+    int base=(p->caminho-1)*2;
+    if (id==ESPADADA || id==FLECHADA || id==PRISAO) return base;
+    if (id==INVESTIDA || id==VENENOSA || id==BOLA_FOGO) return base+1;
+    return -1;
+}
+
+static void desenhar_cartas(Jogo *j,const Painel *ui) {
+    int ids[CARTAS_MAO],n=jogo_obter_mao_atual(j,ids);
+    if (!n) return;
+    int detalhe=ui->selecionada;
+    for(int i=0;i<n;i++) {
+        int id=ids[i];
+        Personagem *autor=jogo_personagem_atual(j);
+        Carta c=carta_do_heroi(j,autor,id);
+        int arte=variante(autor,id);
+        Rectangle r=area_carta(i);
+        bool emCima=CheckCollisionPointRec(GetMousePosition(),r);
+        if (emCima) detalhe=i+1;
+        bool ativa=ui->selecionada==i+1;
+        if (ativa || emCima) r.y-=8;
+        int x=r.x+74;
+        moldura(r,noite,ativa || emCima ? ouro : bronze);
+        desenhar_textura_em(arte>=0?sprites.especiais[arte]:sprites.cartas[id],(Rectangle){x-56,r.y+9,112,112},WHITE);
         int tam=18;
-        while(tam>11 && MeasureText(c.nome,tam)>132) tam--;
-        centro(c.nome,meio,carta.y+129,tam,ouro);
-        const char *tipo = c.tipo=='C' ? "Cura +" : c.area ? "�rea " : "Dano ";
-        centro(TextFormat("%s%d",tipo,c.efeito),meio,carta.y+154,16,c.tipo=='C' ? cores[ARQUEIRO] : RAYWHITE);
-        if (em_cima && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            jogo_usar_carta(jogo,i+1);
-            break;
-        }
+        while (tam>10 && MeasureText(c.nome,tam)>132) tam--;
+        centro(c.nome,x,r.y+129,tam,ouro);
+        const char *tipo=c.tipo=='C' ? "Cura +" : c.area ? "Área " : "Dano ";
+        centro(TextFormat("%s%d",tipo,c.efeito),x,r.y+154,16,c.tipo=='C'?cores[ARQUEIRO]:WHITE);
+    }
+    if (detalhe) {
+        int offset=jogo_eh_chefe(j)?-238:0;
+        Carta c=carta_do_heroi(j,jogo_personagem_atual(j),ids[detalhe-1]);
+        moldura((Rectangle){395,385+offset,490,110},noite,bronze);
+        centro(c.nome,640,398+offset,20,ouro);
+        int tam=16;
+        while (tam>11 && MeasureText(c.descricao,tam)>462) tam--;
+        centro(c.descricao,640,428+offset,tam,WHITE);
+        const char *alvo=c.area?"Todos os inimigos":c.habilidade==LUZ?"Um aliado":c.tipo=='C'?"Próprio herói":"Um inimigo";
+        centro(TextFormat("%s  /  %s",alvo,ui->selecionada==detalhe ? "Botão direito cancela" : "Clique na carta"),640,460+offset,15,ouro);
+    } else {
+        DrawRectangle(455,468,370,34,noite);
+        centro("Passe o mouse para ver o efeito",640,476,17,WHITE);
     }
 }
 
-static void desenhar_arena(Jogo* jogo) {
-    Personagem* atual = jogo_personagem_atual(jogo);
-    int eh_chefe = jogo_eh_chefe(jogo);
+static void desenhar_arena(Jogo *j,Painel *ui) {
+    bool animando=ui->restante>0;
+    Personagem *atual=animando ? j->acao.ator : jogo_personagem_atual(j);
+    float t=progresso(ui);
+    int tremor=animando && j->acao.habilidade==TERREMOTO ? (int)(6*sinf(t*64)*(1-t)) : 0;
 
-    desenhar_textura_em(sprites.background, (Rectangle){0.0f, 0.0f, (float)WINDOW_WIDTH, (float)WINDOW_HEIGHT}, WHITE);
-
-    DrawRectangle(0,0,1280,720,(Color){11,15,27,50});
-    moldura((Rectangle){457,16,366,74},noite,bronze);
-    centro(TextFormat("COMBATE   %d / %d",jogo_obter_combate_atual(jogo),NUM_COMBATES),640,28,17,ouro);
-    if (atual) centro(TextFormat("Vez de %s",atual->nome),640,54,20,WHITE);
-
-    /* Aliados na esquerda */
-    int qtd_jogadores = jogo_obter_quantidade_jogadores(jogo);
-    for (int i = 0; i < qtd_jogadores; i++) {
-        const Personagem* p = jogo_obter_jogador(jogo, i);
-        desenhar_personagem(p, sprites.herois[p->classe], 233, 113 + i * 163, 154, (p == atual), true);
-    }
-
-    /* Inimigos na direita */
-    int qtd_inimigos = jogo_obter_quantidade_inimigos(jogo);
-    for (int i = 0; i < qtd_inimigos; i++) {
-        const Personagem* p = jogo_obter_inimigo(jogo, i);
-        if (eh_chefe) {
-            desenhar_personagem(p, sprites.chefe, 772, 167, 270, (p == atual), false);
-        } else {
-            desenhar_personagem(p, sprites.inimigo, 895, 113 + i * 163, 154, (p == atual), false);
+    int ids[CARTAS_MAO];
+    int n=jogo_obter_mao_atual(j,ids);
+    bool escolher=ui->selecionada>0 && ui->selecionada<=n;
+    bool aliado=escolher && ids[ui->selecionada-1]==LUZ;
+    // Primeira passagem em 320x180. Segunda passagem para as legendas e a HUD.
+    for (int mundo=1;mundo>=0;mundo--) {
+        if (mundo) {
+            BeginTextureMode(sprites.mundo);
+            ClearBackground(BLACK);
+            BeginMode2D((Camera2D){.zoom=0.25f});
+            desenhar_textura_em(j->campanha?sprites.fases[j->nivel]:sprites.clareira,(Rectangle){-6+tremor,-6,1292,732},WHITE);
+            DrawRectangle(0,0,1280,720,(Color){11,15,27,38});
+        }
+        for(int lado=0;lado<2;lado++) {
+            int total=lado?MAX_JOGADORES:j->batalha.quantidade_inimigos;
+            for(int i=0;i<total;i++) {
+                Personagem *p=lado?&j->batalha.jogadores[i]:&j->batalha.inimigos[i];
+                Texture2D tex=lado?(p->caminho?sprites.formas[p->caminho]:sprites.herois[p->classe]):p->especie==OGRO?sprites.chefe:
+                    p->especie==XAMA?sprites.xama:p->especie==LANCEIRO?sprites.lanceiro:sprites.inimigo;
+                desenhar_personagem(j,p,tex,p==atual,ui,escolher && lado==aliado && p->vivo,mundo);
+            }
+        }
+        if (mundo) {
+            if (animando) animar(j,t,true);
+            EndMode2D();
+            EndTextureMode();
+            DrawTexturePro(sprites.mundo.texture,(Rectangle){0,0,320,-180},
+                (Rectangle){0,0,1280,720},(Vector2){0,0},0,WHITE);
         }
     }
-
-    desenhar_cartas(jogo);
+    moldura((Rectangle){430,16,420,76},noite,bronze);
+    centro(j->campanha ? TextFormat("%s   %d / 5",niveis[j->nivel].nome,j->combate_atual) :
+        TextFormat("COMBATE   %d / %d",j->combate_atual,NUM_COMBATES),640,28,17,ouro);
+    if (animando) {
+        Carta usada={0};
+        if(j->acao.habilidade!=SOCO) usada=carta_do_heroi(j,j->acao.ator,j->acao.habilidade);
+        const char *nome=j->acao.habilidade==SOCO ? (j->acao.nome_inimigo ? j->acao.nome_inimigo : "Turno inimigo") : usada.nome;
+        centro(nome,640,54,20,WHITE);
+    } else if (escolher) centro(aliado?"Escolha um aliado":"Escolha um inimigo",640,54,20,ouro);
+    else if (atual) centro(TextFormat("Vez de %s",atual->nome),640,54,20,WHITE);
+    if (animando) animar(j,t,false);
+    else desenhar_cartas(j,ui);
 }
 
+// A navegação existe antes da partida. EstadoJogo só vale dentro da arena.
+typedef enum { MENU, INSTRUCOES, EQUIPE, MAPA, POUSO, PARTIDA, SAIR } Tela;
 
-void loop_jogo(Jogo *jogo){
+static void titulo(void) {
+    // Letras de MANJUBA em uma grade de 7 por 9.
+    static const int letras[7][9]={
+        {99,119,127,107,107,99,99,99,99},
+        {28,54,99,99,127,99,99,99,99},
+        {99,115,115,123,107,111,103,103,99},
+        {63,6,6,6,6,6,102,102,60},
+        {99,99,99,99,99,99,99,54,28},
+        {126,99,99,99,126,99,99,99,126},
+        {28,54,99,99,127,99,99,99,99}
+    };
+    for(int camada=2;camada>=0;camada--)
+        for(int n=0;n<7;n++) for(int y=0;y<9;y++) for(int x=0;x<7;x++)
+            if(letras[n][y] & (64>>x)) {
+                Color tinta=camada==2 ? (Color){20,15,22,255} : camada==1 ? (Color){127,74,41,255} :
+                    y<2 ? (Color){255,239,196,255} : y<6 ? ouro : (Color){220,161,82,255};
+                DrawRectangle(38+n*72+x*9,155+y*9+camada*5,9,9,tinta);
+            }
+    for(int d=-1;d<=1;d+=2) {
+        DrawRectangle(d<0?101:346,276,124,2,bronze);
+        DrawRectangle(d<0?225:312,276,34,2,ouro);
+    }
+    DrawRectanglePro((Rectangle){286,277,14,14},(Vector2){7,7},45,ouro);
+}
+
+static bool botao_menu(Rectangle r,const char *texto,bool destaque) {
+    bool sobre=CheckCollisionPointRec(GetMousePosition(),r);
+    Color fundo=destaque ? (sobre?RAYWHITE:ouro) : (sobre?(Color){59,54,54,255}:noite);
+    moldura(r,fundo,sobre?ouro:bronze);
+    centro(texto,r.x+r.width/2,r.y+r.height/2-12,24,destaque?noite:ouro);
+    if(sobre) {
+        int x=r.x-24,y=r.y+r.height/2;
+        for(int i=0;i<4;i++) DrawRectangle(x+i*4,y-14+4*i,4,28-8*i,ouro);
+    }
+    return clique(r);
+}
+
+static Tela menu_inicial(Tela tela) {
+    BeginTextureMode(sprites.mundo);
+    ClearBackground(BLACK);
+    desenhar_textura_em(sprites.background,(Rectangle){0,0,320,180},WHITE);
+    DrawRectangle(0,0,320,180,(Color){13,17,28,56});
+    const int ordem[]={MAGO,ARQUEIRO,GUERREIRO};
+    for(int i=0;i<3;i++) {
+        int x=160+43*i, y=i==1 ? 91 : 85;
+        DrawEllipse(x+23,y+46,21,3,(Color){8,14,15,170});
+        desenhar_textura_em(sprites.herois[ordem[i]],(Rectangle){x,y,47,47},WHITE);
+    }
+    for(int x=0;x<180;x++) {
+        int alpha=x<104 ? 196 : (180-x)*196/76;
+        DrawRectangle(x,0,1,180,(Color){9,12,22,alpha});
+    }
+    EndTextureMode();
+    DrawTexturePro(sprites.mundo.texture,(Rectangle){0,0,320,-180},
+        (Rectangle){0,0,1280,720},(Vector2){0,0},0,WHITE);
+    if (tela==INSTRUCOES) {
+        moldura((Rectangle){60,78,585,568},noite,bronze);
+        centro("Como jogar",352,118,36,ouro);
+        const char *passos[]={
+            "Monte seu trio","Escolha as classes e dê um nome a cada herói.",
+            "Use suas cartas","Passe o mouse para consultar o efeito.",
+            "Escolha o alvo","Para golpes individuais, clique na carta e no alvo.",
+            "Observe o inimigo","O próximo golpe aparece acima da barra de vida."
+        };
+        for(int i=0;i<4;i++) {
+            DrawText(passos[2*i],99,191+83*i,21,ouro);
+            DrawText(passos[2*i+1],99,220+83*i,18,WHITE);
+        }
+        centro("Botão direito cancela a seleção da carta.",352,516,16,ouro);
+        if(botao_menu((Rectangle){191,551,322,58},"Voltar",true)) return MENU;
+    } else {
+        titulo();
+        if(botao_menu((Rectangle){104,331,362,72},"Jogar",true)) return EQUIPE;
+        if(botao_menu((Rectangle){104,422,362,60},"Como jogar",false)) return INSTRUCOES;
+        if(botao_menu((Rectangle){104,501,362,60},"Sair",false)) return SAIR;
+    }
+    return tela;
+}
+
+static void fundo_mapa(Texture2D fundo) {
+    desenhar_textura_em(fundo,(Rectangle){0,0,1280,720},WHITE);
+    DrawRectangle(0,0,1280,720,(Color){9,13,23,175});
+}
+
+static Tela mapa(Jogo *j) {
+    static const Vector2 pontos[TOTAL_NIVEIS]={
+        [CLAREIRA]={119,237},[FLORESTA]={325,177},[RUINAS]={325,297},
+        [ACAMPAMENTO]={539,237},[PANTANO]={755,177},[TORRE]={755,297},
+        [NIVEL_FORTALEZA]={965,237},[TRONO]={1161,237}
+    };
+    fundo_mapa(sprites.background);
+    centro("A estrada até a fortaleza",640,36,38,ouro);
+    centro("Escolha o próximo destino",640,91,19,WHITE);
+    for(int a=0;a<TOTAL_NIVEIS;a++) for(int b=0;b<TOTAL_NIVEIS;b++) {
+        if(!nivel_disponivel(a,b)) continue;
+        for (int k=0;k<24;k++) {
+            int x=pontos[a].x+(pontos[b].x-pontos[a].x)*k/24;
+            int y=pontos[a].y+(pontos[b].y-pontos[a].y)*k/24;
+            DrawRectangle(x,y,4,4,bronze);
+        }
+    }
+    int qtd=0;
+    for(int n=0;n<TOTAL_NIVEIS;n++) qtd+=!!nivel_disponivel(j->nivel,n);
+    int ordem=0;
+    for(int n=0;n<TOTAL_NIVEIS;n++) {
+        const Nivel *fase=&niveis[n];
+        bool livre=nivel_disponivel(j->nivel,n);
+        int x=pontos[n].x,y=pontos[n].y;
+        Rectangle no={x-89,y-24,178,48};
+        bool aqui=j->nivel==(NivelId)n;
+        moldura(no,livre?ouro:noite,aqui?ouro:bronze);
+        int fonte=17;
+        while(fonte>11 && MeasureText(fase->nome,fonte)>158) fonte--;
+        centro(fase->nome,x,y-8,fonte,livre?noite:aqui?ouro:LIGHTGRAY);
+        if(aqui) centro("VOCÊ",x,y-48,15,ouro);
+        if(!livre) continue;
+        int cx=qtd==1?640:365+550*ordem++;
+        Rectangle painel={cx-244,368,488,297};
+        bool sobre=CheckCollisionPointRec(GetMousePosition(),painel);
+        moldura(painel,noite,sobre?ouro:bronze);
+        desenhar_textura_em(sprites.fases[n],(Rectangle){cx-232,380,464,140},WHITE);
+        centro(fase->nome,cx,531,23,ouro);
+        if(n==ACAMPAMENTO) centro("Descanso da equipe",cx,565,17,WHITE);
+        else {
+            const char *nomes[]={"Errante","Lanceiro","Xamã","Ogro"};
+            char lista[160]={0};
+            for(int k=0;k<fase->quantidade;k++) {
+                int pos=strlen(lista);
+                snprintf(lista+pos,sizeof lista-pos,"%s%s (%d)",k?"  /  ":"",nomes[fase->tipos[k]],fase->vida[k]);
+            }
+            centro(lista,cx,565,16,WHITE);
+        }
+        bool entrar=botao_menu((Rectangle){cx-130,598,260,52},"Entrar",true);
+        if((entrar || clique(painel) || clique(no)) && jogo_entrar_nivel(j,n))
+            return n==ACAMPAMENTO ? POUSO : PARTIDA;
+    }
+    return MAPA;
+}
+
+typedef struct { int heroi; Caminho opcao; } EscolhaPouso;
+
+static void texto_curto(const char *s,int x,int y,int tamanho,int largura,Color cor) {
+    while(tamanho>11 && MeasureText(s,tamanho)>largura) tamanho--;
+    centro(s,x,y,tamanho,cor);
+}
+
+static Tela acampamento(Jogo *j,EscolhaPouso *escolha) {
+    desenhar_textura_em(sprites.fases[ACAMPAMENTO],(Rectangle){0,0,1280,720},WHITE);
+    if (escolha->heroi<0) {
+        moldura((Rectangle){280,26,720,108},noite,bronze);
+        centro("Acampamento",640,42,32,ouro);
+        centro("Escolha um herói para se especializar nesta viagem.",640,91,19,WHITE);
+        for(int i=0;i<3;i++) {
+            Personagem *p=&j->batalha.jogadores[i];
+            int x=250+i*390;
+            Rectangle slot={x-180,416,360,166};
+            bool livre=p->vivo && !p->caminho;
+            moldura(slot,noite,livre && CheckCollisionPointRec(GetMousePosition(),slot)?ouro:bronze);
+            desenhar_textura_em(sprites.herois[p->classe],(Rectangle){x-162,440,118,118},livre?WHITE:GRAY);
+            texto_curto(p->nome,x+58,438,20,195,ouro);
+            centro(classes[p->classe],x+58,472,18,WHITE);
+            centro(TextFormat("%d / %d PV",p->vida,p->vida_max),x+58,504,16,WHITE);
+            centro(livre?"Ver caminhos":"Indisponível",x+58,541,17,livre?ouro:GRAY);
+            if(livre && clique(slot)) {
+                escolha->heroi=i;
+                escolha->opcao=BASE;
+            }
+        }
+        moldura((Rectangle){265,617,750,58},noite,bronze);
+        centro("Descanso: até 18 PV para cada sobrevivente após a escolha.",640,637,18,WHITE);
+        return POUSO;
+    }
+    Personagem *p=&j->batalha.jogadores[escolha->heroi];
+    moldura((Rectangle){290,19,700,75},noite,bronze);
+    centro(TextFormat("Caminho de %s",p->nome),640,39,29,ouro);
+    for(int k=0;k<2;k++) {
+        Caminho c=(Caminho)(1+p->classe*2+k);
+        Personagem previa=*p;
+        previa.caminho=c;
+        int x=335+610*k;
+        Rectangle painel={x-288,112,576,454};
+        bool hover=CheckCollisionPointRec(GetMousePosition(),painel);
+        if(clique(painel)) escolha->opcao=c;
+        moldura(painel,noite,escolha->opcao==c || hover ? ouro:bronze);
+        centro(nome_caminho(c),x,130,27,ouro);
+        desenhar_textura_em(sprites.formas[c],(Rectangle){x-74,164,148,148},WHITE);
+        texto_curto(resumo_caminho(c),x,318,17,540,WHITE);
+        for(int a=0;a<2;a++) {
+            int id=p->classe*5+(a?(p->classe==GUERREIRO?3:1):0);
+            Carta carta=carta_do_heroi(j,&previa,id);
+            int y=352+a*78;
+            desenhar_textura_em(sprites.especiais[variante(&previa,id)],(Rectangle){x-260,y,64,64},WHITE);
+            centro(TextFormat("%s  /  %d de dano",carta.nome,carta.efeito),x+34,y+5,17,ouro);
+            texto_curto(carta.descricao,x+34,y+33,15,440,WHITE);
+        }
+        centro(escolha->opcao==c?"Selecionado":"Clique para selecionar",x,522,18,escolha->opcao==c?ouro:LIGHTGRAY);
+    }
+    if(botao_menu((Rectangle){78,602,202,65},"Voltar",false)) {
+        *escolha=(EscolhaPouso){-1,BASE};
+        return POUSO;
+    }
+    if(escolha->opcao!=BASE) {
+        if(botao_menu((Rectangle){411,602,458,65},"Confirmar e descansar",true) &&
+           jogo_especializar(j,escolha->heroi,escolha->opcao) && jogo_descansar(j)) return MAPA;
+    } else {
+        moldura((Rectangle){411,602,458,65},noite,bronze);
+        centro("Selecione um caminho",640,624,20,LIGHTGRAY);
+    }
+    return POUSO;
+}
+
+void loop_jogo(Jogo *jogo,bool teste){
     Equipe equipe = {{{GUERREIRO,""},{ARQUEIRO,""},{MAGO,""}}};
     int foco = 0;
-    bool criando = true, erro = false;
+    EscolhaPouso escolha={-1,BASE};
+    Tela tela = MENU;
+    bool erro = false;
+    Painel ui={0};
     float timer = 0;
     Color background = (Color){18, 20, 26, 255};
-    while (!WindowShouldClose()){
+    // Ensaio independente: trio pronto e vida parcial, sem alterar a campanha normal.
+    if (teste) {
+        Equipe exemplo={{{GUERREIRO,"Bia"},{ARQUEIRO,"João"},{MAGO,"Luna"}}};
+        if(!jogo_inicializar_campanha(jogo,&exemplo)) return;
+        jogo->nivel=FLORESTA;
+        if(!jogo_entrar_nivel(jogo,ACAMPAMENTO)) return;
+        for(int i=0;i<3;i++) jogo->batalha.jogadores[i].vida-=23;
+        tela=POUSO;
+    }
+    while (tela!=SAIR && !WindowShouldClose()){
         BeginDrawing();
 
         ClearBackground(background);
-        
-        if (criando) {
+
+        if (tela==MENU || tela==INSTRUCOES) {
+            tela=menu_inicial(tela);
+            EndDrawing();
+            continue;
+        }
+        if (tela==EQUIPE) {
             if (selecionar(&equipe,&foco,erro)) {
-                erro = !jogo_inicializar(jogo,&equipe);
-                criando = erro;
+                erro = !jogo_inicializar_campanha(jogo,&equipe);
+                if (!erro) { tela=MAPA; escolha=(EscolhaPouso){-1,BASE}; }
+                ui=(Painel){0};
                 timer = 0;
             }
+            if (tela==EQUIPE && botao_menu((Rectangle){65,614,190,56},"Voltar",false)) {
+                tela=MENU;
+                erro=false;
+            }
+            EndDrawing();
+            continue;
+        }
+        if (tela==MAPA || tela==POUSO) {
+            tela=tela==MAPA ? mapa(jogo) : acampamento(jogo,&escolha);
             EndDrawing();
             continue;
         }
         EstadoJogo estado = jogo_obter_estado(jogo);
 
-        if(estado == JOGO_EM_ANDAMENTO){
-            if(!jogo_eh_turno_jogador(jogo)){
-                if (timer >= 0.8f){
-                    jogo_executar_turno_inimigo(jogo);
-                    timer = 0;
+        if (estado==JOGO_EM_ANDAMENTO || ui.restante>0) {
+            if (ui.restante<=0) {
+                if (jogo_eh_turno_jogador(jogo)) entrada(jogo,&ui);
+                else {
+                    timer+=GetFrameTime();
+                    if (timer>=0.40f && jogo_executar_turno_inimigo(jogo)) {
+                        ui.restante=DURACAO;
+                        timer=0;
+                    }
                 }
-                timer += GetFrameTime();
-            } else {
-                timer = 0;
             }
-            desenhar_arena(jogo);
+            desenhar_arena(jogo,&ui);
+            ui.restante=fmaxf(0,ui.restante-GetFrameTime());
         }
-
         else {
             bool proximo = estado == JOGO_VITORIA_COMBATE;
             desenhar_textura_em(sprites.background,(Rectangle){0,0,1280,720},WHITE);
             DrawRectangle(0,0,1280,720,(Color){10,13,22,148});
             moldura((Rectangle){310,245,660,215},noite,ouro);
             centro(estado==JOGO_DERROTA ? "Derrota" : proximo ? "Combate vencido!" : "Vitória!",640,289,46,ouro);
-            centro(proximo ? "Clique para avançar" : "Clique para voltar à seleção",640,380,23,WHITE);
+            centro(proximo ? "Clique para avançar" : "Clique para voltar ao menu",640,380,23,WHITE);
             if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-                if (proximo) jogo_proximo_combate(jogo);
+                if (proximo) tela=MAPA;
                 else {
                     jogo_finalizar(jogo);
-                    criando = true;
+                    tela = MENU;
                 }
             }
         }

@@ -16,6 +16,7 @@ typedef struct Batalha {
     EstadoBatalha estado;   
 } Batalha;
 
+Personagem *alvo_vivo(Batalha *b, int aliado, int indice);
 Personagem* encontrar_alvo(Batalha* b, int atacante_jogavel);
 EstadoBatalha verificar_fim_batalha(Batalha* b);
 

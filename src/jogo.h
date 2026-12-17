@@ -4,6 +4,8 @@
 #include "batalha.h"
 #include "baralho.h"
 #include "carta.h"
+#include "efeitos.h"
+#include "nivel.h"
 
 #define POR_CLASSE 5
 #define NUM_CARTAS (NUM_CLASSES * POR_CLASSE)
@@ -27,6 +29,10 @@ typedef enum EstadoJogo {
 } EstadoJogo;
 
 typedef struct {
+    NivelId nivel;
+    int campanha;
+    int descansou;
+    Acao acao;
     Batalha batalha;
     Baralho* baralhos[MAX_JOGADORES];
     Carta cartas[NUM_CARTAS];
@@ -42,6 +48,15 @@ typedef struct {
    Recebe ponteiro para manter estaveis as referencias de Personagem no Turno.
    Retorna 1 em sucesso e 0 em caso de erro de alocacao. */
 int jogo_inicializar(Jogo* jogo, const Equipe *e);
+
+/* Prepara somente os aliados. O jogador escolhe cada encontro pelo mapa. */
+int jogo_inicializar_campanha(Jogo *jogo, const Equipe *e);
+int jogo_entrar_nivel(Jogo *jogo, NivelId destino);
+int jogo_descansar(Jogo *jogo);
+int jogo_especializar(Jogo *j, int indice, Caminho caminho);
+const char *nome_caminho(Caminho c);
+const char *resumo_caminho(Caminho c);
+Carta carta_do_heroi(const Jogo *j, const Personagem *p, int id);
 
 /* Libera os baralhos alocados para o jogo. */
 void jogo_finalizar(Jogo* jogo);
@@ -85,8 +100,9 @@ int jogo_obter_quantidade_inimigos(const Jogo* jogo);
 const Personagem* jogo_obter_jogador(const Jogo* jogo, int indice);
 const Personagem* jogo_obter_inimigo(const Jogo* jogo, int indice);
 
-/* Aplica o efeito de uma carta (cura, dano em area ou dano individual) e registra no log. */
-void jogo_aplicar_carta(Jogo* jogo, Personagem* ator, Carta carta);
+/* Índice de alvo começa em zero. Área e autocura dispensam alvo. */
+int jogo_usar_no_alvo(Jogo *jogo, int pos_mao, int indice);
+extern const int vida_classe[NUM_CLASSES];
 
 /* Executa o uso da carta na posicao pos_mao (1..CARTAS_MAO) pelo jogador atual. */
 int jogo_usar_carta(Jogo* jogo, int pos_mao);

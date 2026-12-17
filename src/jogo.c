@@ -4,9 +4,13 @@
 #include <string.h>
 #include <time.h>
 
-/* Leva 1, leva 2 e chefe. */
-static const int inimigos_por_combate[NUM_COMBATES] = {3, 2, 1};
-static const int vida_por_combate[NUM_COMBATES] = {30, 45, 90};
+// Configurações anteriores para comparação e testes de regressão.
+static const Nivel classicos[NUM_COMBATES] = {
+    {"Primeiro",3,{ERRANTE,LANCEIRO,XAMA},{40,40,40},10,1},
+    {"Segundo",2,{LANCEIRO,XAMA},{65,65},14,2},
+    {"Chefe",1,{OGRO},{160},18,3}
+};
+const int vida_classe[NUM_CLASSES] = {75,60,50};
 
 static Personagem* encontrar_alvo_aleatorio_jogador(Batalha* b) {
     Personagem* vivos[MAX_JOGADORES];
@@ -35,11 +39,21 @@ static void pular_personagens_mortos(Jogo* jogo) {
 
 static void atualizar_estado_apos_acao(Jogo* jogo) {
     EstadoBatalha fim = verificar_fim_batalha(&jogo->batalha);
+    if (fim != EM_ANDAMENTO) {
+        for (int i=0;i<jogo->batalha.quantidade_jogadores;i++) {
+            Personagem *p=&jogo->batalha.jogadores[i];
+            memset(p->status,0,sizeof p->status);
+        }
+        for (int i=0;i<jogo->batalha.quantidade_inimigos;i++) {
+            Personagem *p=&jogo->batalha.inimigos[i];
+            memset(p->status,0,sizeof p->status);
+        }
+    }
     if (fim == DERROTA) {
         jogo->estado = JOGO_DERROTA;
         jogo_registrar_log(jogo, "DERROTA!");
     } else if (fim == VITORIA) {
-        if (jogo->combate_atual >= NUM_COMBATES) {
+        if (jogo_eh_chefe(jogo)) {
             jogo->estado = JOGO_VITORIA;
             jogo_registrar_log(jogo, "VITORIA FINAL!");
         } else {
@@ -89,26 +103,28 @@ int equipe_valida(const Equipe *e) {
 
 /* Cada classe ocupa um bloco consecutivo no catálogo. */
 static void montar_catalogo(Jogo *jogo) {
-    Carta *c = jogo->cartas;
-    c[0] = criar_carta("Espadada", "Corte", 'A', 0, 12);
-    c[1] = criar_carta("Curativo", "Cura", 'C', 0, 10);
-    c[2] = criar_carta("Terremoto", "Todos os inimigos", 'A', 1, 6);
-    c[3] = criar_carta("Investida", "Ataque forte", 'A', 0, 15);
-    c[4] = criar_carta("Bandagem", "Cura leve", 'C', 0, 6);
-    c[5] = criar_carta("Flechada", "Disparo", 'A', 0, 12);
-    c[6] = criar_carta("Tiro Preciso", "Ataque forte", 'A', 0, 16);
-    c[7] = criar_carta("Disparo", "Ataque rápido", 'A', 0, 11);
-    c[8] = criar_carta("Chuva de Setas", "Todos os inimigos", 'A', 1, 5);
-    c[9] = criar_carta("Repouso", "Cura", 'C', 0, 7);
-    c[10] = criar_carta("Faísca", "Raio", 'A', 0, 10);
-    c[11] = criar_carta("Meteoro", "Ataque forte", 'A', 0, 14);
-    c[12] = criar_carta("Nevasca", "Todos os inimigos", 'A', 1, 7);
-    c[13] = criar_carta("Pulso", "Todos os inimigos", 'A', 1, 5);
-    c[14] = criar_carta("Luz Arcana", "Cura", 'C', 0, 8);
-    jogo->carta_inimigo = criar_carta("Soco", "Ataque inimigo", 'A', 0, 10);
+    const Carta cartas[NUM_CARTAS] = {
+        {ESPADADA,"Espadada","Sangra após atacar: 4 de dano, 2 vezes.",'A',0,12},
+        {QUEBRA,"Quebra-Guarda","Próximos 2 golpes diretos: +4 cada.",'A',0,8},
+        {TERREMOTO,"Terremoto","Cada inimigo ataca com metade do dano uma vez.",'A',1,5},
+        {INVESTIDA,"Investida","Bônus de 5 contra um alvo vulnerável.",'A',0,15},
+        {FORTALEZA,"Fortaleza","Recupera vida e renova 8 de escudo.",'C',0,5},
+        {FLECHADA,"Flechada","Ataque preciso em um único inimigo.",'A',0,13},
+        {VENENOSA,"Flecha Venenosa","Veneno: 3 de dano por 3 turnos.",'A',0,7},
+        {MARCAR,"Marcar Presa","Próximo ataque individual recebe +8.",'A',0,6},
+        {CHUVA,"Chuva de Setas","Bônus de 3 contra envenenados.",'A',1,6},
+        {INSTINTO_SELVAGEM,"Instinto Selvagem","Próximo ataque individual do herói: +5.",'C',0,8},
+        {PRISAO,"Prisão Glacial","Impede uma ação. Depois, imunidade por 2 turnos (chefe: 3).",'A',0,6},
+        {BOLA_FOGO,"Bola de Fogo","Queimadura: 4 de dano por 2 turnos.",'A',0,8},
+        {RELAMPAGO,"Relâmpago","Próximo golpe causa 5 aos outros inimigos.",'A',0,10},
+        {NEVASCA,"Nevasca","Bônus de 6 contra inimigos congelados.",'A',1,6},
+        {LUZ,"Luz Arcana","Recupera a vida de um aliado vivo.",'C',0,10}
+    };
+    memcpy(jogo->cartas,cartas,sizeof cartas);
+    jogo->carta_inimigo = (Carta){SOCO,"Soco","Ataque inimigo",'A',0,10};
 }
 
-int jogo_inicializar(Jogo* jogo, const Equipe *e) {
+static int montar_equipe(Jogo* jogo, const Equipe *e) {
     if (!jogo || !equipe_valida(e)) return 0;
     memset(jogo, 0, sizeof *jogo);
     montar_catalogo(jogo);
@@ -116,7 +132,7 @@ int jogo_inicializar(Jogo* jogo, const Equipe *e) {
     for (int i = 0; i < MAX_JOGADORES; i++) {
         const Escolha *h = &e->heroi[i];
         Personagem *p = &jogo->batalha.jogadores[i];
-        *p = criar_personagem(h->nome, 60, 60, 12 - 2*i, 1, i);
+        *p = criar_personagem(h->nome, vida_classe[h->classe], vida_classe[h->classe], 12 - 2*i, 1, i);
         p->classe = h->classe;
         jogo->baralhos[i] = criarBaralho();
         if (!jogo->baralhos[i]) goto erro;
@@ -128,7 +144,8 @@ int jogo_inicializar(Jogo* jogo, const Equipe *e) {
             ids[j] = ids[k];
         }
     }
-    if (jogo_iniciar_combate(jogo, 1)) return 1;
+    jogo->nivel = TOTAL_NIVEIS;
+    return 1;
 erro:
     jogo_finalizar(jogo);
     return 0;
@@ -145,23 +162,34 @@ void jogo_finalizar(Jogo* jogo) {
     }
 }
 
-int jogo_iniciar_combate(Jogo* jogo, int numero_combate) {
-    if (!jogo || numero_combate < 1 || numero_combate > NUM_COMBATES) {
-        return 0;
-    }
+int jogo_inicializar(Jogo *jogo, const Equipe *e) {
+    return montar_equipe(jogo,e) && jogo_iniciar_combate(jogo,1);
+}
 
-    jogo->combate_atual = numero_combate;
+int jogo_inicializar_campanha(Jogo *jogo, const Equipe *e) {
+    if (!montar_equipe(jogo,e)) return 0;
+    jogo->campanha=1;
+    jogo->estado=JOGO_VITORIA_COMBATE;
+    return 1;
+}
+
+static int preparar_combate(Jogo *jogo, const Nivel *ficha) {
+    jogo->acao = (Acao){0};
+    jogo->combate_atual = ficha->etapa;
+    jogo->carta_inimigo.efeito = ficha->dano;
+    for (int i=0;i<MAX_JOGADORES;i++)
+        memset(jogo->batalha.jogadores[i].status,0,sizeof jogo->batalha.jogadores[i].status);
     jogo->novos_logs = 0;
-
-    int chefe = (numero_combate == NUM_COMBATES);
-    int qtd_inimigos = inimigos_por_combate[numero_combate - 1];
-    int vida = vida_por_combate[numero_combate - 1];
-
+    int chefe = jogo_eh_chefe(jogo);
+    int qtd_inimigos = ficha->quantidade;
     jogo->batalha.quantidade_inimigos = qtd_inimigos;
     for (int i = 0; i < qtd_inimigos; i++) {
-        char nome[30];
-        snprintf(nome, sizeof nome, "Inimigo %d", i + 1);
-        jogo->batalha.inimigos[i] = criar_personagem(chefe ? "Chefe" : nome, vida, vida, 9, 0, 0);
+        static const char *nomes[] = {"Errante", "Lanceiro", "Xamã", "Ogro"};
+        TipoInimigo tipo = ficha->tipos[i];
+        int vida = ficha->vida[i];
+        Personagem *p = &jogo->batalha.inimigos[i];
+        *p = criar_personagem(nomes[tipo], vida, vida, 9, 0, 0);
+        preparar_inimigo(p, tipo);
     }
 
     /* Referencias para os personagens dentro de jogo->batalha. */
@@ -187,9 +215,107 @@ int jogo_iniciar_combate(Jogo* jogo, int numero_combate) {
     }
 
     char msg[JOGO_TAM_LOG];
-    snprintf(msg, sizeof msg, "=== COMBATE %d: %d participantes ===", numero_combate, n);
+    snprintf(msg, sizeof msg, "=== COMBATE %d: %d participantes ===", ficha->etapa, n);
     jogo_registrar_log(jogo, msg);
 
+    return 1;
+}
+
+int jogo_iniciar_combate(Jogo *jogo, int numero_combate) {
+    if (!jogo || jogo->campanha || numero_combate<1 || numero_combate>NUM_COMBATES) return 0;
+    return preparar_combate(jogo,&classicos[numero_combate-1]);
+}
+
+int jogo_entrar_nivel(Jogo *jogo, NivelId destino) {
+    if (!jogo || !jogo->campanha || jogo->estado!=JOGO_VITORIA_COMBATE ||
+        !nivel_disponivel(jogo->nivel,destino) ||
+        (jogo->nivel==ACAMPAMENTO && !jogo->descansou)) return 0;
+    jogo->nivel=destino;
+    if (destino==ACAMPAMENTO) {
+        jogo->acao=(Acao){0};
+        jogo->batalha.quantidade_inimigos=0;
+        jogo->batalha.turno=(Turno){0};
+        return 1;
+    }
+    return preparar_combate(jogo,&niveis[destino]);
+}
+
+typedef struct {
+    ClasseHeroi classe;
+    const char *nome;
+    const char *resumo;
+    Carta variantes[2];
+} Especializacao;
+
+// Os mesmos IDs da fila apontam para variantes locais, sem alterar o catálogo.
+static const Especializacao caminhos[TOTAL_CAMINHOS] = {
+    [BERSERKER] = {GUERREIRO,"Berserker","+6 de dano com metade da vida ou menos.",{
+        {ESPADADA,"Corte Furioso","Sangra 2 vezes. Com até 50% de vida, +6 de dano.",'A',0,14},
+        {INVESTIDA,"Frenesi","+5 contra vulnerável. Com até 50% de vida, +6.",'A',0,18}
+    }},
+    [TEMPLARIO] = {GUERREIRO,"Templário","Protege o aliado mais ferido com escudo.",{
+        {ESPADADA,"Corte Sagrado","Sangra 2 vezes. Aliado ferido recebe 4 de escudo.",'A',0,12},
+        {INVESTIDA,"Bastião","+5 contra vulnerável. Aliado recebe 6 de escudo.",'A',0,15}
+    }},
+    [ASSASSINO] = {ARQUEIRO,"Assassino","Envenena e executa alvos com até 50% de vida.",{
+        {FLECHADA,"Dardo Tóxico","Veneno: 3 de dano por 2 turnos.",'A',0,13},
+        {VENENOSA,"Execução","Veneno por 3 turnos. +10 contra alvos com até 50% de vida.",'A',0,10}
+    }},
+    [SNIPER] = {ARQUEIRO,"Sniper","Marca a presa e causa dano extra em marcados.",{
+        {FLECHADA,"Mira Longa","Marca o alvo. Próximo ataque individual recebe +8.",'A',0,14},
+        {VENENOSA,"Tiro Perfeito","Veneno por 3 turnos. +6 extras se o alvo tiver marca.",'A',0,12}
+    }},
+    [AJUDANTE] = {MAGO,"Ajudante","Congela ou queima e restaura a vida de aliados.",{
+        {PRISAO,"Gelo Protetor","Congela por 1 ação. Cura 8 no aliado mais ferido.",'A',0,6},
+        {BOLA_FOGO,"Chama Vital","Queima por 2 turnos. Cura 3 em cada aliado vivo.",'A',0,8}
+    }},
+    [VAMPIRA] = {MAGO,"Vampira","Recupera metade do dano direto, até 8 PV.",{
+        {PRISAO,"Toque Frio","Congela por 1 ação. Drena metade do dano, até 8.",'A',0,10},
+        {BOLA_FOGO,"Pacto Rubro","Queima por 2 turnos. Drena metade do dano, até 8.",'A',0,13}
+    }}
+};
+
+static int caminho_valido(Caminho c) {
+    return c>BASE && c<TOTAL_CAMINHOS;
+}
+
+const char *nome_caminho(Caminho c) {
+    return caminho_valido(c) ? caminhos[c].nome : "Base";
+}
+
+const char *resumo_caminho(Caminho c) {
+    return caminho_valido(c) ? caminhos[c].resumo : "Sem especialização";
+}
+
+int jogo_especializar(Jogo *j,int indice,Caminho c) {
+    if (!j || !j->campanha || j->nivel!=ACAMPAMENTO || j->descansou ||
+        !caminho_valido(c) || indice<0 || indice>=j->batalha.quantidade_jogadores) return 0;
+    Personagem *p=&j->batalha.jogadores[indice];
+    if (!p->vivo || caminhos[c].classe!=p->classe) return 0;
+    for (int i=0;i<j->batalha.quantidade_jogadores;i++)
+        if (j->batalha.jogadores[i].caminho!=BASE) return 0;
+    p->caminho=c;
+    jogo_registrar_log(j,caminhos[c].nome);
+    return 1;
+}
+
+Carta carta_do_heroi(const Jogo *j,const Personagem *p,int id) {
+    if (!j || id<0 || id>=NUM_CARTAS) return (Carta){0};
+    if (p && caminho_valido(p->caminho)) {
+        const Especializacao *esp=&caminhos[p->caminho];
+        for(int i=0;i<2;i++)
+            if ((int)esp->variantes[i].habilidade==id) return esp->variantes[i];
+    }
+    return j->cartas[id];
+}
+
+int jogo_descansar(Jogo *jogo) {
+    if (!jogo || !jogo->campanha || jogo->nivel!=ACAMPAMENTO || jogo->descansou) return 0;
+    for(int i=0;i<jogo->batalha.quantidade_jogadores;i++) {
+        Personagem *p=&jogo->batalha.jogadores[i];
+        curar(p,CURA_ACAMPAMENTO,p->vivo,p->vida_max);
+    }
+    jogo->descansou=1;
     return 1;
 }
 
@@ -245,7 +371,7 @@ int jogo_eh_turno_jogador(Jogo* jogo) {
 }
 
 int jogo_eh_chefe(const Jogo* jogo) {
-    return jogo != NULL && jogo->combate_atual == NUM_COMBATES;
+    return jogo && (jogo->campanha ? jogo->nivel==TRONO : jogo->combate_atual==NUM_COMBATES);
 }
 
 EstadoJogo jogo_obter_estado(const Jogo* jogo) {
@@ -278,56 +404,35 @@ const Personagem* jogo_obter_inimigo(const Jogo* jogo, int indice) {
     return &jogo->batalha.inimigos[indice];
 }
 
-void jogo_aplicar_carta(Jogo* jogo, Personagem* ator, Carta carta) {
-    if (!jogo || !ator) return;
-
-    char msg[JOGO_TAM_LOG];
-    snprintf(msg, sizeof msg, "%s usa %s.", ator->nome, carta.nome);
-    jogo_registrar_log(jogo, msg);
-
-    if (carta.tipo == 'C') {
-        curar(ator, carta.efeito, ator->vivo, ator->vida_max);
-        snprintf(msg, sizeof msg, "%s: %d de vida", ator->nome, ator->vida);
-        jogo_registrar_log(jogo, msg);
-    } else if (carta.area) {
-        Personagem* alvos = ator->jogavel ? jogo->batalha.inimigos : jogo->batalha.jogadores;
-        int n = ator->jogavel ? jogo->batalha.quantidade_inimigos : jogo->batalha.quantidade_jogadores;
-        for (int i = 0; i < n; i++) {
-            if (!alvos[i].vivo) continue;
-            tomar_dano(&alvos[i], carta.efeito, alvos[i].vivo);
-            snprintf(msg, sizeof msg, "%s recebe %d de dano: vida %d",
-                     alvos[i].nome, carta.efeito, alvos[i].vida);
-            jogo_registrar_log(jogo, msg);
-        }
-    } else {
-        Personagem* alvo = ator->jogavel
-            ? encontrar_alvo(&jogo->batalha, ator->jogavel)
-            : encontrar_alvo_aleatorio_jogador(&jogo->batalha);
-        if (alvo) {
-            tomar_dano(alvo, carta.efeito, alvo->vivo);
-            snprintf(msg, sizeof msg, "%s recebe %d de dano: vida %d",
-                     alvo->nome, carta.efeito, alvo->vida);
-            jogo_registrar_log(jogo, msg);
-        }
-    }
-}
-
-int jogo_usar_carta(Jogo* jogo, int pos_mao) {
-    if (!jogo || jogo->estado != JOGO_EM_ANDAMENTO) return 0;
-
-    Personagem* ator = jogo_personagem_atual(jogo);
-    if (!ator || !ator->jogavel) return 0;
-
-    Baralho* deck = jogo_baralho_atual(jogo);
-    if (!deck) return 0;
-
-    int id = usarCarta(deck, pos_mao);
-    if (id < 0 || id >= NUM_CARTAS) return 0;
-
-    jogo->novos_logs = 0;
-    jogo_aplicar_carta(jogo, ator, jogo->cartas[id]);
+int jogo_usar_no_alvo(Jogo *jogo, int pos, int indice) {
+    Baralho *deck = jogo_baralho_atual(jogo);
+    if (!deck || pos<1 || pos>CARTAS_MAO) return 0;
+    int id = cartaNaPosicao(deck,pos);
+    if (id<0 || id>=NUM_CARTAS) return 0;
+    Personagem *ator = jogo_personagem_atual(jogo);
+    Carta c = carta_do_heroi(jogo,ator,id);
+    Personagem *alvo = ator;
+    if (c.habilidade == LUZ || (c.tipo=='A' && !c.area))
+        alvo = alvo_vivo(&jogo->batalha,c.habilidade==LUZ,indice);
+    // Um clique inválido não altera a mão nem o turno.
+    if (!alvo || usarCarta(deck,pos)<0) return 0;
+    jogo->acao = (Acao){.ator=ator};
+    jogo->novos_logs=0;
+    jogo_registrar_log(jogo,c.nome);
+    aplicar_habilidade(&jogo->batalha,&jogo->acao,c,alvo);
     atualizar_estado_apos_acao(jogo);
     return 1;
+}
+
+int jogo_usar_carta(Jogo *jogo, int pos) {
+    Personagem *ator = jogo_personagem_atual(jogo);
+    if (!ator || !ator->jogavel) return 0;
+    for (int i=0;i<jogo->batalha.quantidade_inimigos;i++)
+        if (jogo->batalha.inimigos[i].vivo) {
+            int id = cartaNaPosicao(jogo_baralho_atual(jogo),pos);
+            return jogo_usar_no_alvo(jogo,pos,id==LUZ ? ator->numero_baralho : i);
+        }
+    return 0;
 }
 
 int jogo_rotacionar_baralho(Jogo* jogo) {
@@ -357,7 +462,10 @@ int jogo_executar_turno_inimigo(Jogo* jogo) {
     if (!ator || ator->jogavel) return 0;
 
     jogo->novos_logs = 0;
-    jogo_aplicar_carta(jogo, ator, jogo->carta_inimigo);
+    jogo->acao = (Acao){.ator=ator,.habilidade=SOCO};
+    executar_plano(&jogo->acao,&jogo->batalha,
+                   encontrar_alvo_aleatorio_jogador(&jogo->batalha),jogo->carta_inimigo.efeito);
+    if (jogo->acao.nome_inimigo) jogo_registrar_log(jogo,jogo->acao.nome_inimigo);
     atualizar_estado_apos_acao(jogo);
     return 1;
 }
@@ -368,7 +476,7 @@ int jogo_escolher_acao_automatica(const Jogo* jogo) {
     if (qtd == 0) return 0;
 
     for (int i = 0; i < qtd; i++) {
-        Carta c = jogo_obter_carta(jogo, mao[i]);
+        Carta c = carta_do_heroi(jogo, personagem_atual(&jogo->batalha.turno), mao[i]);
         if (c.tipo == 'A') return i + 1;
     }
     return ACAO_ROTACIONAR;

@@ -1,7 +1,14 @@
 #ifndef CARTA
 #define CARTA
 
+typedef enum {
+    ESPADADA, QUEBRA, TERREMOTO, INVESTIDA, FORTALEZA,
+    FLECHADA, VENENOSA, MARCAR, CHUVA, INSTINTO_SELVAGEM,
+    PRISAO, BOLA_FOGO, RELAMPAGO, NEVASCA, LUZ, SOCO
+} Habilidade;
+
 typedef struct{
+    Habilidade habilidade;
     char nome[48];
     char descricao[200];
     char tipo; // A = Ataque, C = cura

@@ -3,7 +3,7 @@
 #include <string.h>
 
 Personagem criar_personagem(const char* nome, int vida,int vida_max, int iniciativa, int jogavel, int numero_baralho) {
-    Personagem personagem;
+    Personagem personagem = {0};
     
         personagem.classe = SEM_CLASSE;
         snprintf(personagem.nome, sizeof personagem.nome, "%s", nome);
