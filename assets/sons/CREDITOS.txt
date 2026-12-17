@@ -1,0 +1,8 @@
+Sons do Manjuba
+
+carta.wav, dano.wav, cura.wav, vitoria.wav, musica.ogg
+
+Todos gerados por codigo (sintese 8-bit: ondas quadrada e triangular e ruido),
+pelo script tools/gerar_sons.py, escrito com auxilio de IA generativa (Claude, Anthropic).
+Nao ha audio de terceiros. Para gerar de novo: python3 tools/gerar_sons.py
+(a musica sai em .wav; foi convertida para .ogg com ffmpeg para ficar menor).
