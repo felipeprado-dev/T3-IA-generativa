@@ -12,20 +12,6 @@ static const Nivel classicos[NUM_COMBATES] = {
 };
 const int vida_classe[NUM_CLASSES] = {75,60,50};
 
-static Personagem* encontrar_alvo_aleatorio_jogador(Batalha* b) {
-    Personagem* vivos[MAX_JOGADORES];
-    int qtd_vivos = 0;
-
-    for (int i = 0; i < b->quantidade_jogadores; i++) {
-        if (b->jogadores[i].vivo) {
-            vivos[qtd_vivos++] = &b->jogadores[i];
-        }
-    }
-
-    if (qtd_vivos == 0) return NULL;
-    return vivos[rand() % qtd_vivos];
-}
-
 static void pular_personagens_mortos(Jogo* jogo) {
     if (!jogo || jogo->batalha.turno.quantidade_personagens <= 0) return;
 
@@ -104,18 +90,18 @@ int equipe_valida(const Equipe *e) {
 /* Cada classe ocupa um bloco consecutivo no catálogo. */
 static void montar_catalogo(Jogo *jogo) {
     const Carta cartas[NUM_CARTAS] = {
-        {ESPADADA,"Espadada","Sangra após atacar: 4 de dano, 2 vezes.",'A',0,12},
-        {QUEBRA,"Quebra-Guarda","Próximos 2 golpes diretos: +4 cada.",'A',0,8},
-        {TERREMOTO,"Terremoto","Cada inimigo ataca com metade do dano uma vez.",'A',1,5},
+        {ESPADADA,"Espadada","Sangra após atacar: 4 de dano (+2 turnos, máx. 4).",'A',0,12},
+        {QUEBRA,"Quebra-Guarda","Vulnerável por +2 golpes diretos (+4 cada, máx. 4).",'A',0,8},
+        {TERREMOTO,"Terremoto","Reduz o próximo ataque inimigo à metade (+1 turno, máx. 3).",'A',1,5},
         {INVESTIDA,"Investida","Bônus de 5 contra um alvo vulnerável.",'A',0,15},
-        {FORTALEZA,"Fortaleza","Recupera vida e renova 8 de escudo.",'C',0,5},
+        {FORTALEZA,"Fortaleza","Recupera vida e soma +8 de escudo (máx. 12).",'C',0,5},
         {FLECHADA,"Flechada","Ataque preciso em um único inimigo.",'A',0,13},
-        {VENENOSA,"Flecha Venenosa","Veneno: 3 de dano por 3 turnos.",'A',0,7},
-        {MARCAR,"Marcar Presa","Próximo ataque individual recebe +8.",'A',0,6},
+        {VENENOSA,"Flecha Venenosa","Veneno: 3 de dano (+3 turnos, máx. 5).",'A',0,7},
+        {MARCAR,"Marcar Presa","Marca o alvo: +8 em ataque individual (máx. 2).",'A',0,6},
         {CHUVA,"Chuva de Setas","Bônus de 3 contra envenenados.",'A',1,6},
-        {INSTINTO_SELVAGEM,"Instinto Selvagem","Próximo ataque individual do herói: +5.",'C',0,8},
+        {INSTINTO_SELVAGEM,"Instinto Selvagem","Próximo ataque individual recebe +5 (máx. 10).",'C',0,8},
         {PRISAO,"Prisão Glacial","Impede uma ação. Depois, imunidade por 2 turnos (chefe: 3).",'A',0,6},
-        {BOLA_FOGO,"Bola de Fogo","Queimadura: 4 de dano por 2 turnos.",'A',0,8},
+        {BOLA_FOGO,"Bola de Fogo","Queimadura: 4 de dano (+2 turnos, máx. 4).",'A',0,8},
         {RELAMPAGO,"Relâmpago","Próximo golpe causa 5 aos outros inimigos.",'A',0,10},
         {NEVASCA,"Nevasca","Bônus de 6 contra inimigos congelados.",'A',1,6},
         {LUZ,"Luz Arcana","Recupera a vida de um aliado vivo.",'C',0,10}
@@ -190,6 +176,7 @@ static int preparar_combate(Jogo *jogo, const Nivel *ficha) {
         Personagem *p = &jogo->batalha.inimigos[i];
         *p = criar_personagem(nomes[tipo], vida, vida, 9, 0, 0);
         preparar_inimigo(p, tipo);
+        atualizar_intencao(p, &jogo->batalha, ficha->dano);
     }
 
     /* Referencias para os personagens dentro de jogo->batalha. */
@@ -254,12 +241,12 @@ static const Especializacao caminhos[TOTAL_CAMINHOS] = {
         {INVESTIDA,"Frenesi","+5 contra vulnerável. Com até 50% de vida, +6.",'A',0,18}
     }},
     [TEMPLARIO] = {GUERREIRO,"Templário","Protege o aliado mais ferido com escudo.",{
-        {ESPADADA,"Corte Sagrado","Sangra 2 vezes. Aliado ferido recebe 4 de escudo.",'A',0,12},
-        {INVESTIDA,"Bastião","+5 contra vulnerável. Aliado recebe 6 de escudo.",'A',0,15}
+        {ESPADADA,"Corte Sagrado","Sangra (+2 turnos). Aliado ferido soma +4 de escudo (máx. 12).",'A',0,12},
+        {INVESTIDA,"Bastião","+5 contra vulnerável. Aliado soma +6 de escudo (máx. 12).",'A',0,15}
     }},
     [ASSASSINO] = {ARQUEIRO,"Assassino","Envenena e executa alvos com até 50% de vida.",{
-        {FLECHADA,"Dardo Tóxico","Veneno: 3 de dano por 2 turnos.",'A',0,13},
-        {VENENOSA,"Execução","Veneno por 3 turnos. +10 contra alvos com até 50% de vida.",'A',0,10}
+        {FLECHADA,"Dardo Tóxico","Veneno: 3 de dano (+2 turnos, máx. 5).",'A',0,13},
+        {VENENOSA,"Execução","Veneno (+3 turnos, máx. 5). +10 contra até 50% de vida.",'A',0,10}
     }},
     [SNIPER] = {ARQUEIRO,"Sniper","Marca a presa e causa dano extra em marcados.",{
         {FLECHADA,"Mira Longa","Marca o alvo. Próximo ataque individual recebe +8.",'A',0,14},
@@ -463,8 +450,7 @@ int jogo_executar_turno_inimigo(Jogo* jogo) {
 
     jogo->novos_logs = 0;
     jogo->acao = (Acao){.ator=ator,.habilidade=SOCO};
-    executar_plano(&jogo->acao,&jogo->batalha,
-                   encontrar_alvo_aleatorio_jogador(&jogo->batalha),jogo->carta_inimigo.efeito);
+    executar_plano(&jogo->acao, &jogo->batalha, NULL, jogo->carta_inimigo.efeito);
     if (jogo->acao.nome_inimigo) jogo_registrar_log(jogo,jogo->acao.nome_inimigo);
     atualizar_estado_apos_acao(jogo);
     return 1;

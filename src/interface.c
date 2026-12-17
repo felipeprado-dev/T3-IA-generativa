@@ -297,8 +297,17 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
         centro(nome_caminho(p->caminho),px+92,py-20,16,ouro);
     }
     if (!p->jogavel && p->vivo && p->intencao) {
-        DrawRectangle(px,py-25,184,24,noite);
-        texto_curto(TextFormat("A seguir: %s",p->intencao),px+92,py-21,15,172,ouro);
+        Rectangle caixa_int = {px, py - 40, 184, 38};
+        DrawRectangleRec(caixa_int, noite);
+        DrawRectangleLinesEx(caixa_int, 1, bronze);
+        Color cor_golpe = p->status[FRAQUEZA] ? (Color){201, 155, 255, 255} : ouro;
+        texto_curto(TextFormat("%s  (%d)", p->intencao, p->dano_previsto), px + 92, py - 36, 15, 174, cor_golpe);
+        if (p->area_prevista) {
+            texto_curto("Alvo: Todos", px + 92, py - 19, 14, 174, (Color){236, 142, 118, 255});
+        } else if (p->alvo_previsto >= 0 && p->alvo_previsto < j->batalha.quantidade_jogadores) {
+            const Personagem *alvo_h = &j->batalha.jogadores[p->alvo_previsto];
+            texto_curto(TextFormat("Alvo: %s", alvo_h->nome), px + 92, py - 19, 14, 174, cores[alvo_h->classe]);
+        }
     }
     if (vez) {
         if (p->jogavel && !p->caminho) {
@@ -311,7 +320,7 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
         Color veu = {6, 9, 18, 128};
         DrawRectangleRec(barra, veu);
         if (p->jogavel && (p->caminho != BASE || vez)) DrawRectangle(px, py - 24, 184, 24, veu);
-        if (!p->jogavel && p->vivo && p->intencao) DrawRectangle(px, py - 25, 184, 24, veu);
+        if (!p->jogavel && p->vivo && p->intencao) DrawRectangle(px, py - 40, 184, 38, veu);
         for (int k = 0, nb = 0; k < TOTAL_EFEITOS; k++) {
             if (p->status[k]) {
                 DrawRectangle(px + 36 * (nb % 5), py + 74 + 24 * (nb / 5), 35, 23, veu);
@@ -622,7 +631,7 @@ static Tela menu_inicial(Tela tela) {
             "Monte seu trio","Escolha as classes e dê um nome a cada herói.",
             "Use suas cartas","Passe o mouse para consultar o efeito.",
             "Confirme o alvo","Clique na carta e confirme no alvo iluminado.",
-            "Observe o inimigo","O próximo golpe aparece acima da barra de vida."
+            "Observe o inimigo","Veja golpe, dano e alvo acima da barra de vida."
         };
         for(int i=0;i<4;i++) {
             desenhar_texto(passos[2*i],86,191+83*i,21,ouro);
