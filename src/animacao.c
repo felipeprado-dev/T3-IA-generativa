@@ -4,10 +4,21 @@
 #define ESCALA_FONTE 0.78f
 
 static Font fonte_ui = {0};
+static int texto_minimo = 0;        // texto maior: nenhum texto abaixo deste tamanho
+static bool movimento_reduzido = false;
 
 void definir_fonte_interface(Font fonte) {
     fonte_ui = fonte;
 }
+
+void definir_texto_minimo(int tamanho) {
+    texto_minimo = tamanho > 0 ? tamanho : 0;
+}
+
+void definir_movimento_reduzido(bool reduzir) {
+    movimento_reduzido = reduzir;
+}
+
 
 typedef enum {
     SEM_ACENTO = 0,
@@ -118,8 +129,24 @@ static void desenhar_diacritico(TipoAcento acento, bool maiuscula, float gx, flo
     }
 }
 
+static int ajustar_tamanho(int tamanho) {
+    if (!texto_minimo || tamanho <= 0 || tamanho >= 26) return tamanho;
+    if (tamanho < 12) return tamanho + 2;
+    int bonus = (26 - tamanho) / 3;
+    if (bonus < 1) bonus = 1;
+    int t = tamanho + bonus;
+    return t > 26 ? 26 : t;
+}
+
+static bool glifo_nativo(int cp, int idx) {
+    if (idx < 0 || idx >= fonte_ui.glyphCount || fonte_ui.glyphs[idx].value != cp) return false;
+    if (cp == ' ') return true;
+    return fonte_ui.recs[idx].width > 0.0f && fonte_ui.recs[idx].height > 0.0f;
+}
+
 int medir_texto_espacado(const char *texto, int tamanho, float espacamento) {
     if (!texto || !*texto) return 0;
+    tamanho = ajustar_tamanho(tamanho);
     if (!fonte_ui.texture.id || fonte_ui.baseSize <= 0) return MeasureText(texto, tamanho);
     float tam_efetivo = tamanho * ESCALA_FONTE;
     float escala = tam_efetivo / (float)fonte_ui.baseSize;
@@ -132,7 +159,7 @@ int medir_texto_espacado(const char *texto, int tamanho, float espacamento) {
         if (bytes <= 0) break;
         p += bytes;
         int idx = GetGlyphIndex(fonte_ui, cp);
-        if (idx < 0 || idx >= fonte_ui.glyphCount || fonte_ui.glyphs[idx].value != cp) {
+        if (!glifo_nativo(cp, idx)) {
             TipoAcento acento;
             int base = decompor_latim1(cp, &acento);
             idx = GetGlyphIndex(fonte_ui, base);
@@ -152,6 +179,7 @@ int medir_texto(const char *texto, int tamanho) {
 
 void desenhar_texto_espacado(const char *texto, int x, int y, int tamanho, float espacamento, Color cor) {
     if (!texto || !*texto) return;
+    tamanho = ajustar_tamanho(tamanho);
     if (!fonte_ui.texture.id || fonte_ui.baseSize <= 0) {
         DrawText(texto, x, y, tamanho, cor);
         return;
@@ -167,7 +195,7 @@ void desenhar_texto_espacado(const char *texto, int x, int y, int tamanho, float
         if (bytes <= 0) break;
         p += bytes;
         int idx = GetGlyphIndex(fonte_ui, cp);
-        bool nativo = (idx >= 0 && idx < fonte_ui.glyphCount && fonte_ui.glyphs[idx].value == cp);
+        bool nativo = glifo_nativo(cp, idx);
         TipoAcento acento = SEM_ACENTO;
         int base = cp;
         if (!nativo) {
@@ -215,6 +243,9 @@ static const Color paleta[] = {
 };
 static const char *nomes[]={"Gelo","Imune ao gelo","Fogo","Veneno","Sangue","Vulnerável",
     "Fraqueza","Marca","Carga","Escudo","Instinto"};
+const char *nome_condicao(int tipo) {
+    return tipo >= 0 && tipo < TOTAL_EFEITOS ? nomes[tipo] : "";
+}
 static const unsigned char glifos[][7]={
     {42,28,42,127,42,28,42},{62,65,73,93,42,20,8},{8,12,30,62,119,54,28},
     {62,127,73,127,54,62,42},{8,8,28,62,127,62,28},{119,99,54,76,22,18,8},
@@ -394,8 +425,9 @@ void animar(const Jogo *j,float t, bool mundo) {
         icone_efeito(GELO,origem.x+46,origem.y-67,2);
     }
     if (h==NEVASCA) {
-        DrawRectangle(0,0,1280,720,Fade(SKYBLUE,0.18f*sinf(t*3.14f)));
-        for(int i=0;i<140;i++) DrawRectangle((i*97+(int)(t*210))%1280,(i*73+(int)(t*390))%720,4,4,WHITE);
+        // Sem o clarão na tela inteira quando o movimento está reduzido.
+        if (!movimento_reduzido) DrawRectangle(0,0,1280,720,Fade(SKYBLUE,0.18f*sinf(t*3.14f)));
+        for(int i=0;i<(movimento_reduzido?40:140);i++) DrawRectangle((i*97+(int)(t*210))%1280,(i*73+(int)(t*390))%720,4,4,WHITE);
     }
     if (t<0.46f) {
         switch(h) {

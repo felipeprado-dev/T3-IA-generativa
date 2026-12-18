@@ -57,3 +57,7 @@ dkms.conf
 # Recorde local do jogo
 recorde.txt
 recorde_teste*.txt
+
+# Opções de acessibilidade locais
+acessibilidade.txt
+acessibilidade_teste.txt

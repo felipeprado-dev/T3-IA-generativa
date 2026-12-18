@@ -12,25 +12,28 @@ No Windows, com o GCC e o make do w64devkit no PATH e a raylib instalada em C:/r
 
 Para outro local de instalação, use make RAYLIB_PATH=C:/caminho/da/raylib. Mantenha assets ao lado do executável. No Linux o mesmo Makefile funciona com a raylib instalada no sistema (testado com a raylib 5.5).
 
-O make test roda todas as suítes automáticas, incluindo a contagem de estatísticas (tests/test_estatisticas.c) e o recorde (tests/test_recorde.c).
+O make test roda todas as suítes automáticas, incluindo estatísticas (tests/test_estatisticas.c), recorde (tests/test_recorde.c) e acessibilidade/narração (tests/test_acessibilidade.c).
 
-O jogo começa no menu. Clique em **Jogar** para criar a equipe, **Como jogar** para consultar os controles ou **Sair** para fechar. Voltar retorna ao menu.
+O jogo começa no menu. Escolha **Jogar** para criar a equipe, **Como jogar** para consultar os controles, **Acessibilidade** para ajustar opções visuais, sonoras e de ritmo, ou **Sair** para fechar. Todas as telas podem ser operadas com mouse ou teclado.
 
 ![Menu inicial](docs/menu.png)
 
-Clique nas setas para alternar classes. Clique no campo para digitar o nome ou use Tab. São aceitos até 12 caracteres por nome. Enter inicia a partida com os três nomes preenchidos. Esc volta ao menu.
+Clique nas setas para alternar classes. Clique no campo para digitar o nome ou use Tab / Shift+Tab. São aceitos até 12 caracteres por nome. Enter inicia a partida com os três nomes preenchidos. Esc volta ao menu.
 
 ## Controles
 
 | Ação | Mouse | Teclado |
 |---|---|---|
+| Navegar menus, mapa, acampamento e pausa | mover / clicar | Setas, Tab (Shift+Tab volta), Enter ou Espaço |
 | Escolher carta | clique na carta | 1, 2 ou 3 |
 | Trocar alvo | passe o mouse sobre o alvo | Tab, setas (Shift+Tab volta) |
 | Confirmar | clique no alvo ou na barra de vida | mesmo número, Enter ou Espaço |
 | Cancelar | botão direito | Esc |
 | Pausar | — | Esc (no mapa, acampamento ou combate) |
+| Consultar combate (voz/legenda) | — | R (resumo), H (mão), I (inimigos) |
+| Atalhos de acessibilidade | menu **Acessibilidade** | F1 (ajuda), F2 (voz), F3 (contraste), F4 (legendas) |
 
-O teclado pula personagens derrotados e só funciona no turno do jogador, fora da pausa. O menu de pausa permite continuar, voltar ao menu, sair e ajustar o volume.
+O teclado pula personagens derrotados e só funciona no turno do jogador, fora da pausa. O menu de pausa permite continuar, abrir **Acessibilidade**, voltar ao menu, sair e ajustar o volume.
 
 A vida inicial é de 75 para o guerreiro, 60 para o arqueiro e 50 para o mago. A iniciativa depende da posição. Cada classe possui cinco cartas embaralhadas por herói. Os valores estão em avaliação. A direção visual B usa pixel art medieval baseada nos personagens originais. As artes foram geradas com IA e integradas pela raylib. O diretório assets/medieval contém o fundo, a folha de personagens e os 15 ícones de cartas. As imagens originais foram preservadas em assets. As molduras e barras de vida são desenhadas em src/interface.c.
 
@@ -95,3 +98,20 @@ Os sons atuais são 8-bit, gerados por código em tools/gerar_sons.py com auxíl
 Ao terminar a campanha, com vitória ou derrota, uma tela mostra fases vencidas, turnos jogados, dano causado, cura total e o herói que causou mais dano. A contagem fica em src/estatisticas.c, separada da interface, e zera a cada campanha nova. Turnos são as jogadas dos heróis. O dano total inclui veneno e fogo. O dano por herói conta só o causado na jogada dele. A cura do acampamento não entra.
 
 O recorde fica em recorde.txt, ao lado do executável, e aparece no menu. Vale a campanha com mais fases vencidas e, no empate, a com menos turnos. Só é gravado se for melhor que o atual. Arquivo ausente ou inválido conta como sem recorde. Sair pela pausa não registra recorde.
+
+## Acessibilidade
+
+O menu **Acessibilidade** (no menu inicial e na pausa) reúne recursos para jogar sem mouse, com baixa visão, daltonismo, sensibilidade a movimento ou deficiência auditiva. As preferências ficam salvas em `acessibilidade.txt` ao lado do executável (src/acessibilidade.c e src/narracao.c).
+
+- **Navegação completa por teclado**: menus, seleção de equipe (`Tab`/`Shift+Tab`, setas, `Enter`), mapa, acampamento, pausa, combate (`1`/`2`/`3`, `Tab`/setas, `Enter`/`Espaço`, `Esc`) e tela de resultado contam com anel de foco visível.
+- **Narração por voz (`F2`)**: usa o sintetizador nativo do sistema sem dependências externas (`System.Speech` via PowerShell no Windows, `espeak-ng`/`espeak`/`spd-say` no Linux e `say` no macOS) para ler menus, cartas, alvos, intenções e resultados do combate. Em combate, `R` lê o resumo, `H` lê a mão e `I` lê os inimigos; `F1` lê a ajuda da tela atual.
+- **Legendas na tela (`F4`)**: exibe na barra de legendas o texto da narração e dos eventos de combate.
+- **Alto contraste (`F3`)**: painéis opacos pretos, bordas reforçadas, texto branco e destaque amarelo.
+- **Texto maior**: amplia os textos pequenos das barras, cartas, intenções e dicas mantendo o ajuste automático dentro das caixas.
+- **Cores para daltonismo**: troca verde/vermelho por azul (aliados/cura) e laranja (inimigos) e acrescenta a marca escrita **ALVO** acima do alvo selecionado.
+- **Reduzir movimento**: remove tremores de tela, rastros, clarões, cursor piscando e animações de transição.
+- **Ritmo do inimigo**: permite deixar a espera antes de cada ação inimiga em *Normal*, *Lento* ou *Muito lento*.
+
+![Opções de acessibilidade](docs/acessibilidade.png)
+![Combate acessível](docs/combate-acessivel.png)
+
