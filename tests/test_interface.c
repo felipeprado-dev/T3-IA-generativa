@@ -1,5 +1,5 @@
-#include <rlgl.h>
 #include <raylib.h>
+#include <rlgl.h>
 #include <assert.h>
 static Vector2 cursor;
 static int botao;
@@ -21,22 +21,26 @@ int main(void){
     BeginDrawing();
     assert(menu_inicial(MENU)==MENU);
     rlDrawRenderBatchActive(); TakeScreenshot("menu.png"); EndDrawing();
-    cursor=(Vector2){260,450};
+    cursor=(Vector2){260,420};
     BeginDrawing(); assert(menu_inicial(MENU)==INSTRUCOES); EndDrawing();
-    cursor=(Vector2){330,578};
+    cursor=(Vector2){330,585};
     BeginDrawing(); assert(menu_inicial(INSTRUCOES)==MENU);
     rlDrawRenderBatchActive(); TakeScreenshot("instrucoes.png"); EndDrawing();
-    cursor=(Vector2){230,520};
+    cursor=(Vector2){260,490};
+    BeginDrawing(); assert(menu_inicial(MENU)==ACESSIBILIDADE); EndDrawing();
+    cursor=(Vector2){640,605};
+    BeginDrawing(); assert(menu_inicial(ACESSIBILIDADE)==MENU); EndDrawing();
+    cursor=(Vector2){230,560};
     BeginDrawing(); assert(menu_inicial(MENU)==SAIR); EndDrawing();
-    cursor=(Vector2){200,360};
+    cursor=(Vector2){200,345};
     BeginDrawing(); assert(menu_inicial(MENU)==EQUIPE); EndDrawing();
     assert(!jogo.baralhos[0] && jogo.combate_atual==0);
-    puts("Menu e instrucoes: OK");
+    puts("Menu, instrucoes e acessibilidade: OK");
     Equipe e={{{MAGO,"Luna"},{ARQUEIRO,"João"},{GUERREIRO,"Bia"}}};
     jogo_inicializar(&jogo,&e);
     Baralho *b=jogo.baralhos[0];
     b->cartas[0]=PRISAO; b->cartas[1]=NEVASCA; b->cartas[2]=LUZ;
-    captura(&jogo,(Painel){1,0},"alvos.png");
+    captura(&jogo,(Painel){.selecionada=1},"alvos.png");
     Painel ui={0};
     cursor=(Vector2){450,600};
     botao=MOUSE_BUTTON_LEFT;
@@ -49,10 +53,11 @@ int main(void){
     entrada(&jogo,&ui); assert(ui.selecionada==1 && b->inicio==0);
     cursor=(Vector2){961,331};
     entrada(&jogo,&ui); assert(!ui.selecionada && jogo.batalha.inimigos[1].status[GELO]);
-    captura(&jogo,(Painel){0,0.3f},"gelo.png");
-    captura(&jogo,(Painel){0,0},"efeitos.png");
+    captura(&jogo,(Painel){.restante=0.3f},"gelo.png");
+    captura(&jogo,(Painel){0},"efeitos.png");
     jogo_iniciar_combate(&jogo,1);
     jogo.batalha.jogadores[1].vida=30;
+    ui=(Painel){0};
     cursor=(Vector2){625,600};
     entrada(&jogo,&ui); assert(ui.selecionada==2);
     cursor=(Vector2){310,330};
@@ -65,7 +70,7 @@ int main(void){
         Carta c=jogo.cartas[i];
         aplicar_habilidade(&jogo.batalha,&jogo.acao,c,c.tipo=='C'?p:jogo.batalha.inimigos);
         for(int k=0;k<=5;k++) {
-            Painel ui={0,1.07f-k*0.2f};
+            Painel ui={.restante=1.07f-k*0.2f};
             BeginDrawing(); desenhar_arena(&jogo,&ui); EndDrawing();
         }
     }
@@ -75,7 +80,7 @@ int main(void){
     }
     jogo_finalizar(&jogo);
     assert(jogo_inicializar_campanha(&jogo,&e));
-    cursor=(Vector2){651,626};
+    cursor=(Vector2){651,620};
     BeginDrawing(); assert(mapa(&jogo)==PARTIDA); EndDrawing();
     jogo.estado=JOGO_VITORIA_COMBATE;
     cursor=(Vector2){10,10};
@@ -86,28 +91,28 @@ int main(void){
     assert(jogo.nivel==FLORESTA);
     captura(&jogo,(Painel){0},"floresta.png");
     jogo.estado=JOGO_VITORIA_COMBATE;
-    cursor=(Vector2){645,625};
+    cursor=(Vector2){645,620};
     BeginDrawing(); assert(mapa(&jogo)==POUSO); EndDrawing();
     jogo.batalha.jogadores[0].vida=16;
     cursor=(Vector2){0};
     EscolhaPouso escolha={-1,BASE};
     BeginDrawing(); assert(acampamento(&jogo,&escolha)==POUSO);
     rlDrawRenderBatchActive();TakeScreenshot("pouso.png");EndDrawing();
-    cursor=(Vector2){645,625};
+    cursor=(Vector2){645,620};
     for(int i=0;i<3;i++) {
-        cursor=(Vector2){250+390*i,510};
+        cursor=(Vector2){250+390*i,500};
         BeginDrawing();assert(acampamento(&jogo,&escolha)==POUSO);EndDrawing();
         assert(escolha.heroi==i);
         cursor=(Vector2){945,275};
         BeginDrawing();assert(acampamento(&jogo,&escolha)==POUSO);
         rlDrawRenderBatchActive();TakeScreenshot(TextFormat("opcoes%d.png",i));EndDrawing();
         if(i<2) {
-            cursor=(Vector2){170,630};
+            cursor=(Vector2){170,620};
             BeginDrawing();assert(acampamento(&jogo,&escolha)==POUSO);EndDrawing();
             assert(escolha.heroi==-1);
         }
     }
-    cursor=(Vector2){645,625};
+    cursor=(Vector2){645,620};
     BeginDrawing(); assert(acampamento(&jogo,&escolha)==MAPA);EndDrawing();
     assert(jogo.batalha.jogadores[2].caminho==TEMPLARIO);
     assert(jogo.descansou && jogo.batalha.jogadores[0].vida==34);
@@ -138,13 +143,13 @@ int main(void){
             Personagem *inimigo=jogo.batalha.inimigos;
             inimigo->vida=inimigo->vida_max;
             aplicar_habilidade(&jogo.batalha,&jogo.acao,carta_do_heroi(&jogo,p,fila->cartas[(fila->inicio+k)%MAX_CARTAS]),inimigo);
-            BeginDrawing();desenhar_arena(&jogo,&(Painel){0,0.62f});EndDrawing();
+            BeginDrawing();desenhar_arena(&jogo,&(Painel){.restante=0.62f});EndDrawing();
         }
     }
     puts("Seis formas e doze variantes renderizadas");
     Tela tela_t = PARTIDA;
     bool pausado_t = false, erro_t = false;
-    Painel ui_t = {1, 0};
+    Painel ui_t = {.selecionada=1};
     EscolhaPouso esc_t = {-1, BASE};
     tratar_escape(&jogo, &tela_t, &pausado_t, &erro_t, &ui_t, &esc_t);
     assert(ui_t.selecionada == 0 && !pausado_t && tela_t == PARTIDA);
@@ -152,14 +157,19 @@ int main(void){
     assert(pausado_t && tela_t == PARTIDA);
     cursor = (Vector2){100, 100};
     BeginDrawing(); desenhar_arena(&jogo, &ui_t); assert(menu_pausa() == PAUSA_NENHUMA); EndDrawing();
-    cursor = (Vector2){640, 320};
+    cursor = (Vector2){640, 220};
     BeginDrawing(); assert(menu_pausa() == PAUSA_CONTINUAR); EndDrawing();
-    cursor = (Vector2){640, 395};
+    cursor = (Vector2){640, 290};
+    BeginDrawing(); assert(menu_pausa() == PAUSA_ACESSIBILIDADE); EndDrawing();
+    cursor = (Vector2){640, 355};
     BeginDrawing(); assert(menu_pausa() == PAUSA_MENU); EndDrawing();
-    cursor = (Vector2){640, 467};
+    cursor = (Vector2){640, 420};
     BeginDrawing(); assert(menu_pausa() == PAUSA_SAIR); EndDrawing();
     tratar_escape(&jogo, &tela_t, &pausado_t, &erro_t, &ui_t, &esc_t);
     assert(!pausado_t);
+    tela_t = ACESSIBILIDADE;
+    tratar_escape(&jogo, &tela_t, &pausado_t, &erro_t, &ui_t, &esc_t);
+    assert(tela_t == MENU);
     puts("Escape e overlay de pausa: OK");
     assert(sprites.fonte.texture.id != 0);
     assert(medir_texto("João", 20) == medir_texto("Joao", 20));
@@ -204,6 +214,28 @@ int main(void){
     Transicao tr_t = {0};
     iniciar_transicao(&tr_t, TRANSICAO_TELA, EQUIPE, TOTAL_NIVEIS, -1);
     assert(tr_t.fase == 1 && tr_t.destino == EQUIPE);
-    puts("Confirmacao de area, autocura e transicoes: OK");
+    // Modos de acessibilidade: alto contraste, texto maior, daltonismo, legendas e foco
+    acess = (Acessibilidade){.legendas=true, .alto_contraste=true, .texto_grande=true, .daltonismo=true, .reduzir_movimento=true, .ritmo=RITMO_LENTO};
+    aplicar_tema();
+    narrar_resumo_combate(&jogo);
+    assert(strstr(narracao_ultima(), "Luna") != NULL);
+    foco_reiniciar(); foco.teclado = true; foco.ativo = true;
+    cursor = (Vector2){0, 0}; botao = 0;
+    BeginDrawing();
+    painel_acessibilidade(false);
+    desenhar_legenda(ACESSIBILIDADE, false, false);
+    rlDrawRenderBatchActive(); TakeScreenshot("acess_opcoes.png"); EndDrawing();
+    Painel ui_acc = {.selecionada=1, .alvo=0, .teclado=true};
+    BeginDrawing(); ClearBackground(BLACK);
+    desenhar_arena(&jogo, &ui_acc);
+    desenhar_legenda(PARTIDA, false, false);
+    rlDrawRenderBatchActive(); TakeScreenshot("acess_combate.png"); EndDrawing();
+    BeginDrawing();
+    menu_pausa();
+    desenhar_legenda(PARTIDA, true, false);
+    rlDrawRenderBatchActive(); TakeScreenshot("acess_pausa.png"); EndDrawing();
+    acess = acessibilidade_padrao();
+    aplicar_tema();
+    puts("Confirmacao de area, autocura, transicoes e acessibilidade: OK");
     interface_finalizar(&jogo);
 }
