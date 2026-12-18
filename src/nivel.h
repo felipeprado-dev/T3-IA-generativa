@@ -18,6 +18,7 @@ typedef struct {
 
 #define COMBATES_CAMPANHA 5
 #define CURA_ACAMPAMENTO 18
+#define CURA_ACAMPAMENTO_SERENO 27
 extern const Nivel niveis[TOTAL_NIVEIS];
 // TOTAL_NIVEIS representa o ponto de partida, antes da Clareira.
 int nivel_disponivel(NivelId origem, NivelId destino);
