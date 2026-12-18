@@ -2,6 +2,7 @@
 #include "animacao.h"
 #include "audio.h"
 #include "recorde.h"
+#include "placar.h"
 #include "acessibilidade.h"
 #include "narracao.h"
 #include <math.h>
@@ -15,6 +16,10 @@
 static Sprites sprites;
 static Recorde recorde;
 static bool bateu_recorde = false;
+static Placar placar;
+static bool bateu_placar = false;
+static RegistroModo ultimo_registro = {0};
+static bool perfil_sereno_ativo = false;
 
 /* As folhas agrupam artes. O recorte acontece uma vez ao abrir a janela. */
 static Texture2D recorte(Image folha, Rectangle area, bool espelhar) {
@@ -148,7 +153,9 @@ int interface_inicializar(Jogo *jogo){
     if (!carregar_sprites()) { CloseWindow(); return 0; }
     audio_inicializar();
     recorde_carregar(RECORDE_ARQUIVO, &recorde);
+    placar_carregar(PLACAR_ARQUIVO, &placar);
     acessibilidade_carregar(ACESSIBILIDADE_ARQUIVO, &acess);
+    perfil_sereno_ativo = false;
     narracao_inicializar();
     aplicar_tema();
     return 1;
@@ -217,8 +224,21 @@ static Color bronze = {153,119,78,255};
 
 /* ---------------------------------------------------------------- Acessibilidade */
 
+/* Combina preferências salvas com o conforto automático do Modo Sereno durante a partida. */
+static Acessibilidade acess_atual(void) {
+    Acessibilidade a = acess;
+    if (perfil_sereno_ativo) {
+        a.texto_grande = true;
+        a.legendas = true;
+        a.reduzir_movimento = true;
+        if (a.ritmo < RITMO_LENTO) a.ritmo = RITMO_LENTO;
+    }
+    return a;
+}
+
 static void aplicar_tema(void) {
-    if (acess.alto_contraste) {
+    Acessibilidade a = acess_atual();
+    if (a.alto_contraste) {
         noite = (Color){0,0,0,255};
         ouro = (Color){255,221,0,255};
         bronze = (Color){235,235,235,255};
@@ -229,9 +249,9 @@ static void aplicar_tema(void) {
         bronze = (Color){153,119,78,255};
         cinza = (Color){200,200,200,255};
     }
-    definir_texto_minimo(acessibilidade_tamanho_texto(&acess, 0));
-    definir_movimento_reduzido(acess.reduzir_movimento);
-    narracao_definir_voz(acess.narracao);
+    definir_texto_minimo(acessibilidade_tamanho_texto(&a, 0));
+    definir_movimento_reduzido(a.reduzir_movimento);
+    narracao_definir_voz(a.narracao);
 }
 
 /* Véu escuro sobre as artes de fundo: mais forte no alto contraste. */
@@ -377,6 +397,7 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
     float t=progresso(ui);
     float vidaExibida=p->vida;
     const Acao *a=&j->acao;
+    Acessibilidade ac = acess_atual();
     if (ui->restante>0) {
 
         for (int k=0;k<a->quantidade;k++) {
@@ -384,12 +405,12 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
             if (e.alvo!=p) continue;
             if (e.cor!=BLOQUEADO && e.cor!=QUEBROU && !(e.cor==ESCUDO && a->habilidade!=FORTALEZA))
                 vidaExibida-=e.valor*(1-fminf(1,fmaxf(0,(t-0.28f)*2.5f)));
-            if (e.valor<0 && t>0.3f && t<0.53f && !acess.reduzir_movimento) r.x+=(p->jogavel?-1:1)*9;
+            if (e.valor<0 && t>0.3f && t<0.53f && !ac.reduzir_movimento) r.x+=(p->jogavel?-1:1)*9;
         }
         if (a->ator==p && (a->habilidade==INVESTIDA || a->habilidade==ESPADADA)) {
             float d=sinf(3.14159f*fminf(1,t*1.6f));
             r.x+=d*(a->habilidade==INVESTIDA ? 358 : 77);
-            if (mundo && a->habilidade==INVESTIDA && !acess.reduzir_movimento)
+            if (mundo && a->habilidade==INVESTIDA && !ac.reduzir_movimento)
                 for(int k=1;k<=3;k++) desenhar_textura_em(sprite,(Rectangle){r.x-26*k*d,y,tam,tam},Fade(WHITE,0.17f));
         }
     }
@@ -424,12 +445,12 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
     while(size>10 && medir_texto(p->nome,size)>158) size--;
     centro(p->nome,px+92,py+11,size,vez ? ouro : RAYWHITE);
     DrawRectangle(px+14,py+36,156,22,bronze);
-    DrawRectangle(px+16,py+38,152,18,acess.alto_contraste ? BLACK : (Color){50,31,38,255});
+    DrawRectangle(px+16,py+38,152,18,ac.alto_contraste ? BLACK : (Color){50,31,38,255});
     int vida = p->vida_max>0 && vidaExibida>0 ? 152*vidaExibida/p->vida_max : 0;
-    Color barra_cor = acess.daltonismo ?
+    Color barra_cor = ac.daltonismo ?
         (p->jogavel ? (Color){34,116,184,255} : (Color){196,86,20,255}) :
         (Color){154,52,56,255};
-    Color barra_brilho = acess.daltonismo ?
+    Color barra_brilho = ac.daltonismo ?
         (p->jogavel ? (Color){106,186,245,255} : (Color){245,152,78,255}) :
         (Color){217,98,82,255};
     DrawRectangle(px+16,py+38,vida,18,barra_cor);
@@ -443,18 +464,18 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
         topo_hud = py - 24;
     }
     if (!p->jogavel && p->vivo && p->intencao) {
-        int alt_int = acess.texto_grande ? 44 : 38;
+        int alt_int = ac.texto_grande ? 44 : 38;
         Rectangle caixa_int = {px, py - alt_int - 2, 184, alt_int};
         DrawRectangleRec(caixa_int, noite);
-        DrawRectangleLinesEx(caixa_int, acess.alto_contraste ? 2 : 1, bronze);
+        DrawRectangleLinesEx(caixa_int, ac.alto_contraste ? 2 : 1, bronze);
         Color cor_golpe = p->status[FRAQUEZA] ? (Color){201, 155, 255, 255} : ouro;
         texto_curto(TextFormat("%s  (%d)", p->intencao, p->dano_previsto), px + 92, (int)caixa_int.y + 4, 15, 174, cor_golpe);
-        int y_alvo = (int)caixa_int.y + (acess.texto_grande ? 23 : 20);
+        int y_alvo = (int)caixa_int.y + (ac.texto_grande ? 23 : 20);
         if (p->area_prevista) {
-            texto_curto("Alvo: Todos", px + 92, y_alvo, 14, 174, acess.alto_contraste ? WHITE : (Color){236, 142, 118, 255});
+            texto_curto("Alvo: Todos", px + 92, y_alvo, 14, 174, ac.alto_contraste ? WHITE : (Color){236, 142, 118, 255});
         } else if (p->alvo_previsto >= 0 && p->alvo_previsto < j->batalha.quantidade_jogadores) {
             const Personagem *alvo_h = &j->batalha.jogadores[p->alvo_previsto];
-            texto_curto(TextFormat("Alvo: %s", alvo_h->nome), px + 92, y_alvo, 14, 174, acess.alto_contraste ? WHITE : cores[alvo_h->classe]);
+            texto_curto(TextFormat("Alvo: %s", alvo_h->nome), px + 92, y_alvo, 14, 174, ac.alto_contraste ? WHITE : cores[alvo_h->classe]);
         }
         topo_hud = (int)caixa_int.y;
     }
@@ -466,7 +487,7 @@ static void desenhar_personagem(const Jogo *j, const Personagem *p, Texture2D sp
         }
         DrawRectangle(px+56,py+69,72,4,ouro);
     }
-    if (sobre && (acess.daltonismo || acess.alto_contraste)) {
+    if (sobre && (ac.daltonismo || ac.alto_contraste || perfil_sereno_ativo)) {
         // Marca escrita acima do painel de vida: o alvo não depende só da cor.
         Rectangle marca = {px + 54, topo_hud - 28, 76, 24};
         DrawRectangleRec(marca, noite);
@@ -520,31 +541,63 @@ static void editar_nome(char *nome) {
     }
 }
 
-static void narrar_heroi_equipe(const Equipe *e, int i) {
+static void narrar_heroi_equipe(const Equipe *e, int i, ModoJogo modo) {
     const Escolha *h = &e->heroi[i];
+    int pv = jogo_vida_inicial(h->classe, modo == MODO_SERENO);
     if (*h->nome)
-        narrar(true, "Herói %d: %s, %d de vida. Nome: %s.", i + 1, classes[h->classe], vida_classe[h->classe], h->nome);
+        narrar(true, "Herói %d: %s, %d de vida. Nome: %s.", i + 1, classes[h->classe], pv, h->nome);
     else
-        narrar(true, "Herói %d: %s, %d de vida. Digite o nome.", i + 1, classes[h->classe], vida_classe[h->classe]);
+        narrar(true, "Herói %d: %s, %d de vida. Digite o nome.", i + 1, classes[h->classe], pv);
 }
 
-static bool selecionar(Equipe *e, int *foco_heroi, bool erro) {
+static bool selecionar(Equipe *e, int *foco_heroi, ModoJogo *modo, bool erro) {
+    Acessibilidade ac = acess_atual();
     desenhar_textura_em(sprites.background,(Rectangle){0,0,1280,720},WHITE);
     DrawRectangle(0,0,1280,720,(Color){7,11,26,veu(152)});
-    centro("M A N J U B A",640,30,19,ouro);
-    centro("Monte sua equipe",640,65,43,WHITE);
-    centro("Use as setas para escolher as classes. Você pode repetir heróis.",640,122,19,cinza);
+    centro("M A N J U B A",640,16,17,ouro);
+    centro("Monte sua equipe",640,40,38,WHITE);
+
+    // Seletor de modo: Clássico vs. Sereno (clique ou F5, sem conflitar com a digitação de nomes).
+    Rectangle btn_classico = {330, 88, 290, 42};
+    Rectangle btn_sereno = {660, 88, 290, 42};
+    ModoJogo modo_antes = *modo;
+    if (!interacao_bloqueada && IsKeyPressed(KEY_F5))
+        *modo = (*modo == MODO_SERENO) ? MODO_CLASSICO : MODO_SERENO;
+    if (clique(btn_classico)) *modo = MODO_CLASSICO;
+    if (clique(btn_sereno)) *modo = MODO_SERENO;
+    if (*modo != modo_antes) {
+        perfil_sereno_ativo = (*modo == MODO_SERENO);
+        aplicar_tema();
+        ac = acess_atual();
+        if (*modo == MODO_SERENO)
+            narrar(true, "Modo Sereno selecionado: texto maior, legendas, ritmo calmo e 25 por cento mais vida. Pontua progresso e cuidado, sem pressa.");
+        else
+            narrar(true, "Modo Clássico selecionado: desafio padrão. Pontua rapidez e precisão.");
+        forcar_legenda();
+    }
+    bool eh_sereno = (*modo == MODO_SERENO);
+    bool hov_c = !interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(), btn_classico);
+    bool hov_s = !interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(), btn_sereno);
+    moldura(btn_classico, !eh_sereno ? ouro : (hov_c ? (Color){59,54,54,255} : noite), !eh_sereno || hov_c ? ouro : bronze);
+    centro("Modo Clássico", (int)(btn_classico.x + btn_classico.width/2), (int)btn_classico.y + 11, 20, !eh_sereno ? noite : WHITE);
+    moldura(btn_sereno, eh_sereno ? ouro : (hov_s ? (Color){59,54,54,255} : noite), eh_sereno || hov_s ? ouro : bronze);
+    centro("Modo Sereno", (int)(btn_sereno.x + btn_sereno.width/2), (int)btn_sereno.y + 11, 20, eh_sereno ? noite : WHITE);
+    texto_curto(eh_sereno
+        ? "Texto maior, legendas, ritmo calmo e +25% PV  /  Pontua cuidado, sem pressa (F5 troca)"
+        : "Desafio padrão  /  Pontua rapidez e precisão  /  F5 troca para Modo Sereno",
+        640, 140, 15, 1120, eh_sereno ? ouro : cinza);
+
     if (!interacao_bloqueada && IsKeyPressed(KEY_TAB)) {
         bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
         *foco_heroi = (*foco_heroi + (shift ? MAX_JOGADORES - 1 : 1)) % MAX_JOGADORES;
-        narrar_heroi_equipe(e, *foco_heroi);
+        narrar_heroi_equipe(e, *foco_heroi, *modo);
     }
     if (!interacao_bloqueada) editar_nome(e->heroi[*foco_heroi].nome);
     for (int i=0; i<MAX_JOGADORES; i++) {
         Escolha *h = &e->heroi[i];
         int x = 248+i*392;
         Rectangle painel = {x-182,174,364,296}, campo = {x-182,485,364,62};
-        if (clique(campo)) { *foco_heroi = i; narrar_heroi_equipe(e, i); }
+        if (clique(campo)) { *foco_heroi = i; narrar_heroi_equipe(e, i, *modo); }
         int delta = 0;
         if (!interacao_bloqueada && *foco_heroi == i) delta = IsKeyPressed(KEY_RIGHT)-IsKeyPressed(KEY_LEFT);
         if (clique((Rectangle){x-169,266,50,66})) delta = -1;
@@ -552,35 +605,35 @@ static bool selecionar(Equipe *e, int *foco_heroi, bool erro) {
         if (delta) {
             h->classe = (h->classe+NUM_CLASSES+delta)%NUM_CLASSES;
             *foco_heroi = i;
-            narrar_heroi_equipe(e, i);
+            narrar_heroi_equipe(e, i, *modo);
         }
         Color cor = cores[h->classe];
         moldura(painel,noite,*foco_heroi==i ? ouro : bronze);
         DrawRectangle(x-58,174,116,4,cor);
-        centro(TextFormat("HERÓI  0%d",i+1),x,195,17,acess.alto_contraste ? ouro : cor);
+        centro(TextFormat("HERÓI  0%d",i+1),x,195,17,ac.alto_contraste ? ouro : cor);
         DrawCircleV((Vector2){x,313},96,(Color){cor.r,cor.g,cor.b,30});
         DrawEllipse(x,391,75,9,(Color){0,0,0,120});
         desenhar_textura_em(sprites.herois[h->classe],(Rectangle){x-84,228,168,168},WHITE);
         seta(x-144,299,-1);
         seta(x+144,299,1);
         centro(classes[h->classe],x,403,25,WHITE);
-        centro(TextFormat("%d PV",vida_classe[h->classe]),x,435,17,ouro);
+        centro(TextFormat("%d PV",jogo_vida_inicial(h->classe, eh_sereno)),x,435,17,ouro);
         moldura(campo,noite,*foco_heroi==i ? ouro : bronze);
         if (*foco_heroi == i) anel_foco(campo);
         int tam = 23;
         while (tam>12 && medir_texto(h->nome,tam)>320) tam--;
         if (*h->nome) centro(h->nome,x,516-tam/2,tam,WHITE);
-        else centro("Digite o nome",x,506,20,acess.alto_contraste ? cinza : (Color){160,169,190,255});
-        if (*foco_heroi==i && (acess.reduzir_movimento || GetTime()-(int)GetTime()<0.55)) {
+        else centro("Digite o nome",x,506,20,ac.alto_contraste ? cinza : (Color){160,169,190,255});
+        if (*foco_heroi==i && (ac.reduzir_movimento || GetTime()-(int)GetTime()<0.55)) {
             int desloc = *h->nome ? medir_texto(h->nome,tam)/2+4 : -medir_texto("Digite o nome",20)/2-6;
             DrawRectangle(x+desloc,504,2,24,ouro);
         }
     }
     bool ok = equipe_valida(e);
-    centro(erro ? "Falha ao iniciar. Tente novamente." : "Tab / Shift+Tab muda o herói   /   Setas trocam a classe   /   Enter inicia",640,564,17,erro ? RED : cinza);
-    Rectangle iniciar = {460,600,360,62};
+    texto_curto(erro ? "Falha ao iniciar. Tente novamente." : "Tab / Shift+Tab muda o herói   /   Setas trocam a classe   /   F5 troca o modo   /   Enter inicia",640,562,16,1180,erro ? RED : cinza);
+    Rectangle iniciar = {460,596,360,60};
     moldura(iniciar,!ok ? noite : (!interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),iniciar)) ? RAYWHITE : ouro,bronze);
-    centro(ok ? "Iniciar partida" : "Preencha os três nomes",640,620,22,ok ? noite : cinza);
+    centro(ok ? (eh_sereno ? "Iniciar Modo Sereno" : "Iniciar Modo Clássico") : "Preencha os três nomes",640,616,21,ok ? noite : cinza);
     bool confirmar_equipe = !interacao_bloqueada && (clique(iniciar) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER));
     if (confirmar_equipe && !ok) {
         for (int i = 0; i < MAX_JOGADORES; i++) {
@@ -961,7 +1014,7 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
     bool animando=ui->restante>0;
     Personagem *atual=animando ? j->acao.ator : jogo_personagem_atual(j);
     float t=progresso(ui);
-    int tremor=animando && j->acao.habilidade==TERREMOTO && !acess.reduzir_movimento ? (int)(6*sinf(t*64)*(1-t)) : 0;
+    int tremor=animando && j->acao.habilidade==TERREMOTO && !acess_atual().reduzir_movimento ? (int)(6*sinf(t*64)*(1-t)) : 0;
 
     int ids[CARTAS_MAO];
     int n=jogo_obter_mao_atual(j,ids);
@@ -1018,8 +1071,11 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
         }
     }
     moldura((Rectangle){430,16,420,76},noite,bronze);
-    centro(j->campanha ? TextFormat("%s   %d / 5",niveis[j->nivel].nome,j->combate_atual) :
-        TextFormat("COMBATE   %d / %d",j->combate_atual,NUM_COMBATES),640,28,17,ouro);
+    const char *cab = j->campanha
+        ? (j->modo_sereno ? TextFormat("SERENO  /  %s  %d / 5",niveis[j->nivel].nome,j->combate_atual)
+                          : TextFormat("%s   %d / 5",niveis[j->nivel].nome,j->combate_atual))
+        : TextFormat("COMBATE   %d / %d",j->combate_atual,NUM_COMBATES);
+    texto_curto(cab,640,28,17,396,ouro);
     if (animando) {
         Carta usada={0};
         if(j->acao.habilidade!=SOCO) usada=carta_do_heroi(j,j->acao.ator,j->acao.habilidade);
@@ -1037,32 +1093,48 @@ static void desenhar_arena(Jogo *j,Painel *ui) {
 }
 
 // A navegação existe antes da partida. EstadoJogo só vale dentro da arena.
-typedef enum { MENU, INSTRUCOES, ACESSIBILIDADE, EQUIPE, MAPA, POUSO, PARTIDA, SAIR } Tela;
+typedef enum { MENU, INSTRUCOES, PLACAR, ACESSIBILIDADE, EQUIPE, MAPA, POUSO, PARTIDA, SAIR } Tela;
 
 static void linha_resumo(const char *rotulo, const char *valor, int y) {
-    desenhar_texto(rotulo,430,y,24,cinza);
-    desenhar_texto(valor,850-medir_texto(valor,24),y,24,ouro);
-    DrawRectangle(430,y+34,420,1,(Color){153,119,78,120});
+    desenhar_texto(rotulo,368,y,21,cinza);
+    desenhar_texto(valor,912-medir_texto(valor,21),y,21,ouro);
+    DrawRectangle(368,y+29,544,1,(Color){153,119,78,120});
 }
 
-/* Fim da campanha: só mostra a contagem que a lógica guardou. */
+/* Fim da campanha: mostra o resumo, a pontuação adaptada ao modo e o duelo Clássico × Sereno. */
 static void tela_final(const Jogo *j, bool derrota) {
     const Estatisticas *s = jogo_obter_estatisticas(j);
-    moldura((Rectangle){370,104,540,512},noite,ouro);
-    centro(derrota ? "Derrota" : "Vitória!",640,128,46,ouro);
-    centro("Resumo da campanha",640,190,18,cinza);
-    linha_resumo("Fases vencidas",TextFormat("%d / %d",s->fases,RECORDE_MAX_FASES),230);
-    linha_resumo("Turnos jogados",TextFormat("%d",s->turnos),278);
-    linha_resumo("Dano causado",TextFormat("%d",s->dano_total),326);
-    linha_resumo("Cura total",TextFormat("%d",s->cura_total),374);
+    ModoJogo modo = j->modo_sereno ? MODO_SERENO : MODO_CLASSICO;
+    int vivos = jogo_contar_sobreviventes(j);
+    DetalhePontos det_pts = placar_detalhar_pontos(modo, s->fases, s->turnos, vivos, s->cura_total);
+    moldura((Rectangle){310,64,660,578},noite,ouro);
+    centro(derrota ? "Derrota" : "Vitória!",640,84,42,ouro);
+    texto_curto(TextFormat("%s  /  Resumo da campanha", placar_nome_modo(modo)),640,136,18,600,WHITE);
+    linha_resumo("Fases vencidas",TextFormat("%d / %d",s->fases,RECORDE_MAX_FASES),170);
+    linha_resumo("Turnos jogados",TextFormat("%d",s->turnos),208);
+    linha_resumo("Dano causado",TextFormat("%d",s->dano_total),246);
+    linha_resumo("Cura total",TextFormat("%d",s->cura_total),284);
     int m = estatisticas_melhor_heroi(s);
-    linha_resumo("Mais dano",m < 0 ? "-" : j->batalha.jogadores[m].nome,422);
-    if (m >= 0) {
-        const char *det = TextFormat("%d de dano", s->dano_heroi[m]);
-        desenhar_texto(det,850-medir_texto(det,18),460,18,cinza);
-    }
-    if (bateu_recorde) centro("Novo recorde!",640,502,26,ouro);
-    texto_curto("Clique ou tecle Enter para voltar ao menu",640,554,21,500,WHITE);
+    linha_resumo("Mais dano",m < 0 ? "-" : TextFormat("%s (%d)", j->batalha.jogadores[m].nome, s->dano_heroi[m]),322);
+    linha_resumo("Pontuação do desafio",TextFormat("%d pts",det_pts.total),360);
+    const char *comp_pts = modo == MODO_SERENO
+        ? TextFormat("Progresso +%d  /  Sobreviventes +%d  /  Cuidado +%d (sem pressa)",
+                     det_pts.progresso, det_pts.sobreviventes, det_pts.estilo)
+        : TextFormat("Progresso +%d  /  Rapidez +%d  /  Sobreviventes +%d",
+                     det_pts.progresso, det_pts.estilo, det_pts.sobreviventes);
+    texto_curto(comp_pts,640,400,15,612,cinza);
+
+    // Comparação direta com o outro modo no Desafio Clássico × Sereno
+    Rectangle caixa_duelo = {354, 434, 572, 96};
+    moldura(caixa_duelo, noite, bronze);
+    centro("Desafio Clássico × Sereno", 640, 444, 18, ouro);
+    char duelo[192];
+    placar_comparar_partida(&placar, modo, det_pts.total, duelo, sizeof duelo);
+    paragrafo_centro(duelo, 640, 470, 16, 540, 20, WHITE);
+
+    if (bateu_placar || bateu_recorde)
+        centro(bateu_placar ? TextFormat("Novo recorde no %s!", placar_nome_modo(modo)) : "Novo recorde!", 640, 544, 22, ouro);
+    texto_curto("Clique ou tecle Enter para voltar ao menu",640,590,20,600,WHITE);
 }
 
 static void titulo(void) {
@@ -1070,15 +1142,15 @@ static void titulo(void) {
     int tam = 74;
     float esp = 6.0f;
     int x = 285 - medir_texto_espacado(nome, tam, esp) / 2;
-    int y = 160;
+    int y = 148;
     desenhar_texto_espacado(nome, x + 6, y + 8, tam, esp, (Color){20, 15, 22, 255});
     desenhar_texto_espacado(nome, x + 3, y + 4, tam, esp, (Color){127, 74, 41, 255});
     desenhar_texto_espacado(nome, x, y, tam, esp, ouro);
     for (int d = -1; d <= 1; d += 2) {
-        DrawRectangle(d < 0 ? 104 : 339, 260, 127, 2, bronze);
-        DrawRectangle(d < 0 ? 231 : 303, 260, 36, 2, ouro);
+        DrawRectangle(d < 0 ? 104 : 339, 248, 127, 2, bronze);
+        DrawRectangle(d < 0 ? 231 : 303, 248, 36, 2, ouro);
     }
-    DrawRectanglePro((Rectangle){285, 261, 14, 14}, (Vector2){7, 7}, 45, ouro);
+    DrawRectanglePro((Rectangle){285, 249, 14, 14}, (Vector2){7, 7}, 45, ouro);
 }
 
 /* k: índice de foco do botão (-1 = sem foco próprio). */
@@ -1087,7 +1159,9 @@ static bool botao_base(Rectangle r,const char *texto,bool destaque,int k) {
     bool sobre=teclado || (!interacao_bloqueada && CheckCollisionPointRec(GetMousePosition(),r));
     Color fundo=destaque ? (sobre?RAYWHITE:ouro) : (sobre?(Color){59,54,54,255}:noite);
     moldura(r,fundo,sobre?ouro:bronze);
-    centro(texto,r.x+r.width/2,r.y+r.height/2-12,24,destaque?noite:ouro);
+    int tam = 24;
+    while (tam > 14 && medir_texto(texto, tam) > (int)r.width - 24) tam--;
+    centro(texto,r.x+r.width/2,r.y+r.height/2-tam/2,tam,destaque?noite:ouro);
     if(sobre) {
         int x=r.x-24,y=r.y+r.height/2;
         for(int i=0;i<4;i++) DrawRectangle(x+i*4,y-14+4*i,4,28-8*i,ouro);
@@ -1122,6 +1196,83 @@ static void fundo_menu_cena(void) {
     EndTextureMode();
     DrawTexturePro(sprites.mundo.texture,(Rectangle){0,0,320,-180},
         (Rectangle){0,0,1280,720},(Vector2){0,0},0,WHITE);
+}
+
+static void linha_cartao_placar(int x, int larg, int y, const char *rotulo, const char *valor) {
+    desenhar_texto(rotulo, x + 22, y, 17, cinza);
+    desenhar_texto(valor, x + larg - 22 - medir_texto(valor, 17), y, 17, WHITE);
+    DrawRectangle(x + 22, y + 25, larg - 44, 1, (Color){153,119,78,100});
+}
+
+static bool desenhar_placar(void) {
+    fundo_menu_cena();
+    DrawRectangle(0,0,WINDOW_WIDTH,WINDOW_HEIGHT,(Color){9,12,22,veu(148)});
+    moldura((Rectangle){96,34,1088,618},noite,ouro);
+    centro("Desafio Clássico × Sereno",640,52,34,ouro);
+    texto_curto("Cada modo pontua no seu ritmo  /  Compare resultados com amigos e família!",640,94,16,1020,WHITE);
+
+    char resumo[200];
+    placar_resumo_duelo(&placar, resumo, sizeof resumo);
+    Rectangle faixa = {138, 126, 1004, 46};
+    moldura(faixa, noite, ouro);
+    texto_curto(resumo, 640, 139, 18, 970, ouro);
+
+    int diff = 0;
+    int lider = placar_lider(&placar, &diff);
+    (void)diff;
+
+    for (int m = 0; m < TOTAL_MODOS; m++) {
+        ModoJogo modo = (ModoJogo)m;
+        const RegistroModo *r = &placar.melhor[m];
+        bool tem = r->fases > 0 && r->pontos > 0;
+        bool eh_lider = (lider == m);
+        int cx = 138 + m * 524;
+        Rectangle card = {(float)cx, 188, 480, 376};
+        char fala[NARRACAO_TAM];
+        if (tem) {
+            snprintf(fala, sizeof fala, "%s%s: melhor pontuação %d pontos, equipe %s, %d de %d fases, %d turnos, %d sobreviventes, %d de cura. Foco: %s.",
+                     placar_nome_modo(modo), eh_lider ? " (líder)" : "", r->pontos, r->equipe,
+                     r->fases, RECORDE_MAX_FASES, r->turnos, r->sobreviventes, r->cura_total, placar_foco_modo(modo));
+        } else {
+            snprintf(fala, sizeof fala, "%s: ainda sem registro. Foco: %s.", placar_nome_modo(modo), placar_foco_modo(modo));
+        }
+        int kf = foco_registrar(fala);
+        bool teclado = foco_em(kf);
+        moldura(card, noite, eh_lider || teclado ? ouro : bronze);
+        if (teclado) anel_foco(card);
+
+        centro(placar_nome_modo(modo), cx + 240, 204, 24, ouro);
+        if (eh_lider) {
+            Rectangle selo = {(float)(cx + 380), 202, 82, 26};
+            DrawRectangleRec(selo, ouro);
+            centro("LÍDER", cx + 421, 206, 15, noite);
+        }
+        if (tem) {
+            centro(TextFormat("%d pts", r->pontos), cx + 240, 244, 34, WHITE);
+            texto_curto(TextFormat("Equipe: %s", r->equipe), cx + 240, 290, 17, 436, ouro);
+            linha_cartao_placar(cx, 480, 328, "Fases vencidas", TextFormat("%d / %d", r->fases, RECORDE_MAX_FASES));
+            if (modo == MODO_SERENO) {
+                linha_cartao_placar(cx, 480, 362, "Sobreviventes", TextFormat("%d / 3", r->sobreviventes));
+                linha_cartao_placar(cx, 480, 396, "Cuidado (cura)", TextFormat("%d PV", r->cura_total));
+                linha_cartao_placar(cx, 480, 430, "Turnos (sem penalidade)", TextFormat("%d", r->turnos));
+            } else {
+                linha_cartao_placar(cx, 480, 362, "Turnos (rapidez)", TextFormat("%d", r->turnos));
+                linha_cartao_placar(cx, 480, 396, "Sobreviventes", TextFormat("%d / 3", r->sobreviventes));
+                linha_cartao_placar(cx, 480, 430, "Dano causado", TextFormat("%d", r->dano_total));
+            }
+            texto_curto(TextFormat("Campanhas registradas: %d", placar.partidas[m]), cx + 240, 474, 15, 436, cinza);
+        } else {
+            centro("Sem pontuação ainda", cx + 240, 304, 22, cinza);
+            paragrafo_centro(modo == MODO_SERENO
+                ? "Jogue no Modo Sereno (texto maior, ritmo calmo e +25% PV) para registrar sua marca!"
+                : "Jogue no Modo Clássico para registrar sua marca de rapidez e precisão!",
+                cx + 240, 350, 16, 420, 22, WHITE);
+        }
+        DrawRectangle(cx + 22, 506, 436, 1, bronze);
+        texto_curto(placar_foco_modo(modo), cx + 240, 520, 15, 444, ouro);
+    }
+
+    return botao_menu((Rectangle){479, 580, 322, 54}, "Voltar", true);
 }
 
 static bool painel_acessibilidade(bool sobreposto) {
@@ -1175,7 +1326,7 @@ static bool painel_acessibilidade(bool sobreposto) {
         else
             paragrafo_centro(acessibilidade_descricao(op), 640, 514, 17, 868, 22, WHITE);
     } else {
-        centro("Clique ou pressione Enter para alterar. As opções ficam salvas.", 640, 528, 17, cinza);
+        centro("Dica: o Modo Sereno (ao clicar em Jogar) ativa conforto visual e ritmo calmo automaticamente.", 640, 528, 16, cinza);
     }
     return botao_menu((Rectangle){479, 584, 322, 54}, "Voltar", true);
 }
@@ -1184,12 +1335,15 @@ static Tela menu_inicial(Tela tela) {
     if (tela == ACESSIBILIDADE) {
         return painel_acessibilidade(false) ? MENU : ACESSIBILIDADE;
     }
+    if (tela == PLACAR) {
+        return desenhar_placar() ? MENU : PLACAR;
+    }
     fundo_menu_cena();
     if (tela==INSTRUCOES) {
         moldura((Rectangle){54,66,668,584},noite,bronze);
         centro("Como jogar",388,98,36,ouro);
         const char *passos[]={
-            "Monte seu trio","Setas trocam classe, Tab muda herói, Enter inicia.",
+            "Monte seu trio","Escolha Modo Clássico ou Sereno (F5), classes e nomes.",
             "Use suas cartas","Clique ou tecle 1, 2 ou 3. Tab e setas trocam o alvo.",
             "Confirme ou consulte","Enter confirma, Esc pausa. R: resumo, H: mão, I: inimigos.",
             "Acessibilidade","F1: ajuda  /  F2: voz  /  F3: contraste  /  F4: legendas."
@@ -1204,16 +1358,24 @@ static Tela menu_inicial(Tela tela) {
         if(botao_menu((Rectangle){227,562,322,58},"Voltar",true)) return MENU;
     } else {
         titulo();
-        if(botao_menu((Rectangle){104,312,362,68},"Jogar",true)) return EQUIPE;
-        if(botao_menu((Rectangle){104,394,362,56},"Como jogar",false)) return INSTRUCOES;
-        if(botao_menu((Rectangle){104,464,362,56},"Acessibilidade",false)) return ACESSIBILIDADE;
-        if(botao_menu((Rectangle){104,534,362,56},"Sair",false)) return SAIR;
-        const char *txt = recorde.fases == 0 ? "Sem recorde ainda" :
-            recorde.fases == RECORDE_MAX_FASES ?
-                TextFormat("Recorde: campanha completa em %d turnos", recorde.turnos) :
-                TextFormat("Recorde: %d de %d fases em %d turnos", recorde.fases, RECORDE_MAX_FASES, recorde.turnos);
-        texto_curto(txt,285,606,19,420,recorde.fases ? ouro : cinza);
-        texto_curto("Setas/Tab + Enter  /  F2: Voz  /  F3: Contraste",285,638,15,460,cinza);
+        if(botao_menu((Rectangle){104,288,362,62},"Jogar",true)) return EQUIPE;
+        if(botao_menu((Rectangle){104,362,362,52},"Placar Clássico × Sereno",false)) return PLACAR;
+        if(botao_menu((Rectangle){104,426,362,52},"Como jogar",false)) return INSTRUCOES;
+        if(botao_menu((Rectangle){104,490,362,52},"Acessibilidade",false)) return ACESSIBILIDADE;
+        if(botao_menu((Rectangle){104,554,362,52},"Sair",false)) return SAIR;
+        char resumo[160];
+        bool tem_duelo = placar.melhor[MODO_CLASSICO].fases > 0 || placar.melhor[MODO_SERENO].fases > 0;
+        if (tem_duelo) {
+            placar_resumo_duelo(&placar, resumo, sizeof resumo);
+            texto_curto(resumo,285,618,17,450,ouro);
+        } else {
+            const char *txt = recorde.fases == 0 ? "Sem recorde ainda" :
+                recorde.fases == RECORDE_MAX_FASES ?
+                    TextFormat("Recorde: campanha completa em %d turnos", recorde.turnos) :
+                    TextFormat("Recorde: %d de %d fases em %d turnos", recorde.fases, RECORDE_MAX_FASES, recorde.turnos);
+            texto_curto(txt,285,618,18,440,recorde.fases ? ouro : cinza);
+        }
+        texto_curto("Setas/Tab + Enter  /  F2: Voz  /  F3: Contraste",285,646,15,460,cinza);
     }
     return tela;
 }
@@ -1326,7 +1488,7 @@ static EventoPouso desenhar_acampamento(const Jogo *j, EscolhaPouso *escolha, in
             }
         }
         moldura((Rectangle){265,598,750,58},noite,bronze);
-        centro("Descanso: até 18 PV para cada sobrevivente após a escolha.",640,618,18,WHITE);
+        centro(TextFormat("Descanso: até %d PV para cada sobrevivente após a escolha.", jogo_cura_acampamento(j)),640,618,18,WHITE);
         return ev;
     }
     const Personagem *p=&j->batalha.jogadores[escolha->heroi];
@@ -1449,7 +1611,7 @@ static void tratar_escape(const Jogo *jogo, Tela *tela, bool *pausado, bool *err
                           Painel *ui, EscolhaPouso *escolha) {
     if (*pausado) {
         *pausado = false;
-    } else if (*tela == INSTRUCOES || *tela == ACESSIBILIDADE) {
+    } else if (*tela == INSTRUCOES || *tela == PLACAR || *tela == ACESSIBILIDADE) {
         *tela = MENU;
     } else if (*tela == EQUIPE) {
         *tela = MENU;
@@ -1474,7 +1636,7 @@ static void desenhar_legenda(Tela tela, bool pausado, bool mostrando_resultado) 
     const char *texto = narracao_ultima();
     if (!texto || !*texto) return;
     double agora = GetTime();
-    bool visivel = acess.legendas || (agora - legenda_forcada < 4.5 && legenda_forcada > -50.0);
+    bool visivel = acess_atual().legendas || (agora - legenda_forcada < 4.5 && legenda_forcada > -50.0);
     if (!visivel) return;
     (void)legenda_inicio;
     Rectangle caixa = (tela == PARTIDA && !mostrando_resultado && !pausado)
@@ -1493,10 +1655,12 @@ static void narrar_ajuda_tela(Tela tela, bool pausado, bool pausa_acess, bool mo
         narrar(true, "Menu principal. Use setas ou Tab para navegar, Enter para escolher. F2 liga ou desliga a voz, F3 alto contraste, F4 legendas.");
     } else if (tela == INSTRUCOES) {
         narrar(true, "Como jogar. Em combate: 1, 2 ou 3 escolhem carta, Tab e setas trocam alvo, Enter confirma, Esc cancela ou pausa, R lê o resumo, H lê a mão, I lê inimigos.");
+    } else if (tela == PLACAR) {
+        narrar(true, "Desafio Clássico contra Sereno. Use setas ou Tab para ouvir os dois placares e Enter ou Esc para voltar.");
     } else if (tela == ACESSIBILIDADE) {
         narrar(true, "Opções de acessibilidade. Setas escolhem uma opção, Enter altera, Esc volta ao menu.");
     } else if (tela == EQUIPE) {
-        narrar(true, "Monte sua equipe. Digite o nome do herói, use esquerda e direita para trocar a classe, Tab para mudar de herói, Enter para iniciar ou Esc para voltar.");
+        narrar(true, "Monte sua equipe. F5 alterna entre Modo Clássico e Modo Sereno. Digite o nome do herói, esquerda e direita trocam a classe, Tab muda herói, Enter inicia ou Esc volta.");
     } else if (tela == MAPA) {
         narrar(true, "Mapa da campanha. Use setas ou Tab para escolher o próximo destino, Enter para entrar, Esc para pausar.");
     } else if (tela == POUSO) {
@@ -1512,16 +1676,21 @@ static void narrar_ajuda_tela(Tela tela, bool pausado, bool pausa_acess, bool mo
     forcar_legenda();
 }
 
-static void narrar_entrada_tela(const Jogo *j, Tela tela, const Equipe *equipe, int foco_heroi, const EscolhaPouso *escolha) {
+static void narrar_entrada_tela(const Jogo *j, Tela tela, const Equipe *equipe, int foco_heroi, ModoJogo modo, const EscolhaPouso *escolha) {
     if (tela == MENU) {
         narrar(true, "Manjuba, menu principal. Use setas ou Tab para navegar, F2 liga a narração, F1 ajuda.");
     } else if (tela == INSTRUCOES) {
         narrar(true, "Como jogar. Use 1, 2 e 3 para cartas, Tab e setas para alvos, Enter confirma, Esc pausa, R lê o resumo. Enter em Voltar ou Esc retorna ao menu.");
+    } else if (tela == PLACAR) {
+        char resumo[200];
+        placar_resumo_duelo(&placar, resumo, sizeof resumo);
+        narrar(true, "Desafio Clássico contra Sereno. %s Use as setas para ouvir os detalhes de cada modo.", resumo);
     } else if (tela == ACESSIBILIDADE) {
         narrar(true, "Opções de acessibilidade. Use as setas para navegar e Enter para alterar.");
     } else if (tela == EQUIPE) {
-        narrar(true, "Monte sua equipe. Herói %d: %s, %d de vida. Digite o nome, esquerda e direita trocam classe, Tab muda herói.",
-               foco_heroi + 1, classes[equipe->heroi[foco_heroi].classe], vida_classe[equipe->heroi[foco_heroi].classe]);
+        int pv = jogo_vida_inicial(equipe->heroi[foco_heroi].classe, modo == MODO_SERENO);
+        narrar(true, "Monte sua equipe no %s. F5 troca o modo. Herói %d: %s, %d de vida. Digite o nome, esquerda e direita trocam classe, Tab muda herói.",
+               placar_nome_modo(modo), foco_heroi + 1, classes[equipe->heroi[foco_heroi].classe], pv);
     } else if (tela == MAPA) {
         int qtd = 0;
         for (int n = 0; n < TOTAL_NIVEIS; n++) qtd += !!nivel_disponivel(j->nivel, n);
@@ -1529,12 +1698,13 @@ static void narrar_entrada_tela(const Jogo *j, Tela tela, const Equipe *equipe, 
                qtd, qtd == 1 ? "" : "s", qtd == 1 ? "" : "is");
     } else if (tela == POUSO) {
         if (escolha->heroi < 0)
-            narrar(true, "Acampamento. Escolha um herói para se especializar. Após a escolha, cada sobrevivente recupera até 18 de vida.");
+            narrar(true, "Acampamento. Escolha um herói para se especializar. Após a escolha, cada sobrevivente recupera até %d de vida.", jogo_cura_acampamento(j));
         else
             narrar(true, "Caminho de %s. Escolha entre dois caminhos e confirme para descansar.",
                    j->batalha.jogadores[escolha->heroi].nome);
     } else if (tela == PARTIDA) {
-        narrar(true, "Combate %d em %s.", j->combate_atual, j->campanha ? niveis[j->nivel].nome : "Arena");
+        narrar(true, "Combate %d em %s%s.", j->combate_atual, j->campanha ? niveis[j->nivel].nome : "Arena",
+               j->modo_sereno ? ", Modo Sereno" : "");
     }
 }
 
@@ -1594,19 +1764,20 @@ static void iniciar_transicao(Transicao *tr, TipoTransicao tipo, Tela destino, N
     tr->nivel = nivel;
     tr->heroi = heroi;
     tr->fase = 1;
-    tr->progresso = acess.reduzir_movimento ? 1.0f : 0.0f;
+    tr->progresso = acess_atual().reduzir_movimento ? 1.0f : 0.0f;
 }
 
 void loop_jogo(Jogo *jogo,bool teste){
     Equipe equipe = {{{GUERREIRO,""},{ARQUEIRO,""},{MAGO,""}}};
     int foco_heroi = 0;
+    ModoJogo modo_escolhido = MODO_CLASSICO;
     EscolhaPouso escolha={-1,BASE};
     Tela tela = MENU;
     bool erro = false;
     bool pausado = false;
     bool pausa_acess = false;
     bool mostrando_resultado = false;
-    Transicao transicao = {.fase = acess.reduzir_movimento ? 0 : 2, .progresso = 0.0f};
+    Transicao transicao = {.fase = acess_atual().reduzir_movimento ? 0 : 2, .progresso = 0.0f};
     Painel ui={0};
     float timer = 0;
     Personagem *ultimo_turno_narrado = NULL;
@@ -1621,7 +1792,7 @@ void loop_jogo(Jogo *jogo,bool teste){
         tela=POUSO;
     }
     foco_reiniciar();
-    narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, &escolha);
+    narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, modo_escolhido, &escolha);
     (void)mapa;
     (void)acampamento;
     while (tela!=SAIR && !WindowShouldClose()){
@@ -1634,7 +1805,7 @@ void loop_jogo(Jogo *jogo,bool teste){
                 pausa_acess = false;
                 foco_reiniciar();
                 narrar(true, "Jogo pausado.");
-            } else if (!pausado && (tela == INSTRUCOES || tela == ACESSIBILIDADE || tela == EQUIPE)) {
+            } else if (!pausado && (tela == INSTRUCOES || tela == PLACAR || tela == ACESSIBILIDADE || tela == EQUIPE)) {
                 iniciar_transicao(&transicao, TRANSICAO_TELA, MENU, TOTAL_NIVEIS, -1);
             } else if (!pausado && tela == POUSO && escolha.heroi >= 0) {
                 iniciar_transicao(&transicao, TRANSICAO_HEROI_POUSO, POUSO, TOTAL_NIVEIS, -1);
@@ -1649,14 +1820,14 @@ void loop_jogo(Jogo *jogo,bool teste){
             }
         }
 
-        bool foco_ativo = !em_fade && (pausado || tela == MENU || tela == INSTRUCOES || tela == ACESSIBILIDADE || tela == MAPA || tela == POUSO);
+        bool foco_ativo = !em_fade && (pausado || tela == MENU || tela == INSTRUCOES || tela == PLACAR || tela == ACESSIBILIDADE || tela == MAPA || tela == POUSO);
         foco_quadro(foco_ativo);
 
         BeginDrawing();
 
         ClearBackground(background);
 
-        if (tela==MENU || tela==INSTRUCOES || tela==ACESSIBILIDADE) {
+        if (tela==MENU || tela==INSTRUCOES || tela==PLACAR || tela==ACESSIBILIDADE) {
             interacao_bloqueada = em_fade;
             Tela proxima = menu_inicial(tela);
             interacao_bloqueada = false;
@@ -1664,9 +1835,9 @@ void loop_jogo(Jogo *jogo,bool teste){
                 iniciar_transicao(&transicao, TRANSICAO_TELA, proxima, TOTAL_NIVEIS, -1);
         } else if (tela==EQUIPE) {
             interacao_bloqueada = em_fade;
-            if (selecionar(&equipe,&foco_heroi,erro))
+            if (selecionar(&equipe,&foco_heroi,&modo_escolhido,erro))
                 iniciar_transicao(&transicao, TRANSICAO_INICIAR_CAMPANHA, MAPA, TOTAL_NIVEIS, -1);
-            if (botao_base((Rectangle){65,606,190,56},"Voltar",false,-1))
+            if (botao_base((Rectangle){65,602,190,56},"Voltar",false,-1))
                 iniciar_transicao(&transicao, TRANSICAO_TELA, MENU, TOTAL_NIVEIS, -1);
             interacao_bloqueada = false;
         } else if (tela==MAPA) {
@@ -1712,7 +1883,8 @@ void loop_jogo(Jogo *jogo,bool teste){
                         if (ui.restante > 0) ultimo_turno_narrado = NULL;
                     } else {
                         timer+=GetFrameTime();
-                        if (timer>=0.40f * acessibilidade_fator_ritmo(&acess)) {
+                        Acessibilidade ac_turno = acess_atual();
+                        if (timer>=0.40f * acessibilidade_fator_ritmo(&ac_turno)) {
                             Vidas antes = guardar_vidas(jogo);
                             if (jogo_executar_turno_inimigo(jogo)) {
                                 sons_da_jogada(jogo, antes);
@@ -1779,7 +1951,7 @@ void loop_jogo(Jogo *jogo,bool teste){
         if (transicao.fase != 0) {
             float dt = GetFrameTime();
             if (dt <= 0.0f) dt = 1.0f / 60.0f;
-            if (acess.reduzir_movimento) {
+            if (acess_atual().reduzir_movimento) {
                 transicao.progresso = 1.0f;
             } else {
                 transicao.progresso = fminf(1.0f, transicao.progresso + dt / MEIA_TRANSICAO);
@@ -1793,19 +1965,28 @@ void loop_jogo(Jogo *jogo,bool teste){
                     switch (transicao.tipo) {
                         case TRANSICAO_TELA:
                             tela = transicao.destino;
-                            if (tela == MENU) { erro = false; pausado = false; pausa_acess = false; }
+                            if (tela == MENU) {
+                                erro = false; pausado = false; pausa_acess = false;
+                                perfil_sereno_ativo = false;
+                                aplicar_tema();
+                            } else if (tela == EQUIPE) {
+                                perfil_sereno_ativo = (modo_escolhido == MODO_SERENO);
+                                aplicar_tema();
+                            }
                             if (tela == MAPA) mostrando_resultado = false;
                             foco_reiniciar();
-                            if (tela != SAIR) narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, &escolha);
+                            if (tela != SAIR) narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, modo_escolhido, &escolha);
                             break;
                         case TRANSICAO_INICIAR_CAMPANHA:
-                            erro = !jogo_inicializar_campanha(jogo, &equipe);
+                            erro = !jogo_inicializar_campanha_modo(jogo, &equipe, modo_escolhido == MODO_SERENO);
                             if (!erro) {
+                                perfil_sereno_ativo = (modo_escolhido == MODO_SERENO);
+                                aplicar_tema();
                                 tela = MAPA;
                                 escolha = (EscolhaPouso){-1, BASE};
                                 mostrando_resultado = false;
                                 foco_reiniciar();
-                                narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, &escolha);
+                                narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, modo_escolhido, &escolha);
                             }
                             ui = (Painel){0};
                             timer = 0;
@@ -1819,32 +2000,45 @@ void loop_jogo(Jogo *jogo,bool teste){
                                 timer = 0;
                                 ultimo_turno_narrado = NULL;
                                 foco_reiniciar();
-                                narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, &escolha);
+                                narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, modo_escolhido, &escolha);
                             }
                             break;
                         case TRANSICAO_HEROI_POUSO:
                             escolha.heroi = transicao.heroi;
                             escolha.opcao = BASE;
                             foco_reiniciar();
-                            narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, &escolha);
+                            narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, modo_escolhido, &escolha);
                             break;
                         case TRANSICAO_CONFIRMAR_POUSO:
                             if (jogo_especializar(jogo, escolha.heroi, escolha.opcao) && jogo_descansar(jogo)) {
                                 tela = MAPA;
                                 foco_reiniciar();
-                                narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, &escolha);
+                                narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, modo_escolhido, &escolha);
                             }
                             break;
                         case TRANSICAO_RESULTADO:
                             mostrando_resultado = true;
                             if (jogo_obter_estado(jogo) != JOGO_VITORIA_COMBATE) {
                                 const Estatisticas *s = jogo_obter_estatisticas(jogo);
+                                ModoJogo modo_jogado = jogo->modo_sereno ? MODO_SERENO : MODO_CLASSICO;
+                                char nome_eq[PLACAR_TAM_EQUIPE];
+                                snprintf(nome_eq, sizeof nome_eq, "%.18s, %.18s, %.18s",
+                                         jogo->batalha.jogadores[0].nome,
+                                         jogo->batalha.jogadores[1].nome,
+                                         jogo->batalha.jogadores[2].nome);
+                                ultimo_registro = placar_criar_registro(modo_jogado, s->fases, s->turnos,
+                                                                        jogo_contar_sobreviventes(jogo),
+                                                                        s->cura_total, s->dano_total, nome_eq);
+                                bateu_placar = placar_registrar(PLACAR_ARQUIVO, modo_jogado, ultimo_registro, &placar) != 0;
                                 bateu_recorde = recorde_registrar(RECORDE_ARQUIVO, (Recorde){s->fases, s->turnos});
                                 recorde_carregar(RECORDE_ARQUIVO, &recorde);
-                                narrar(false, "%s Fases vencidas: %d de %d. Turnos: %d. Dano total: %d. Cura total: %d.%s Pressione Enter para voltar ao menu.",
+                                char duelo[192];
+                                placar_comparar_partida(&placar, modo_jogado, ultimo_registro.pontos, duelo, sizeof duelo);
+                                narrar(false, "%s %s: %d pontos. Fases vencidas: %d de %d. %s%s Pressione Enter para voltar ao menu.",
                                        jogo_obter_estado(jogo) == JOGO_DERROTA ? "Derrota." : "Vitória!",
-                                       s->fases, RECORDE_MAX_FASES, s->turnos, s->dano_total, s->cura_total,
-                                       bateu_recorde ? " Novo recorde!" : "");
+                                       placar_nome_modo(modo_jogado), ultimo_registro.pontos,
+                                       s->fases, RECORDE_MAX_FASES, duelo,
+                                       bateu_placar ? " Novo recorde no modo!" : "");
                             } else {
                                 narrar(false, "Combate vencido! Pressione Enter ou clique para voltar ao mapa.");
                             }
@@ -1854,14 +2048,16 @@ void loop_jogo(Jogo *jogo,bool teste){
                             aplicar_acao_pausa(PAUSA_MENU, jogo, &tela, &pausado, &ui, &escolha, &timer);
                             pausa_acess = false;
                             mostrando_resultado = false;
+                            perfil_sereno_ativo = false;
+                            aplicar_tema();
                             ultimo_turno_narrado = NULL;
                             foco_reiniciar();
-                            narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, &escolha);
+                            narrar_entrada_tela(jogo, tela, &equipe, foco_heroi, modo_escolhido, &escolha);
                             break;
                         default:
                             break;
                     }
-                    if (tela == SAIR || acess.reduzir_movimento) {
+                    if (tela == SAIR || acess_atual().reduzir_movimento) {
                         transicao.fase = 0;
                         transicao.tipo = TRANSICAO_NENHUMA;
                     } else {

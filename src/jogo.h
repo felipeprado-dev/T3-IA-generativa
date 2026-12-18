@@ -33,6 +33,7 @@ typedef struct {
     NivelId nivel;
     int campanha;
     int descansou;
+    int modo_sereno;
     Acao acao;
     Batalha batalha;
     Baralho* baralhos[MAX_JOGADORES];
@@ -53,6 +54,11 @@ int jogo_inicializar(Jogo* jogo, const Equipe *e);
 
 /* Prepara somente os aliados. O jogador escolhe cada encontro pelo mapa. */
 int jogo_inicializar_campanha(Jogo *jogo, const Equipe *e);
+/* Permite escolher Modo Clássico (0) ou Modo Sereno (1: +25% PV inicial e descanso maior). */
+int jogo_inicializar_campanha_modo(Jogo *jogo, const Equipe *e, int modo_sereno);
+int jogo_vida_inicial(ClasseHeroi classe, int modo_sereno);
+int jogo_cura_acampamento(const Jogo *jogo);
+int jogo_contar_sobreviventes(const Jogo *jogo);
 int jogo_entrar_nivel(Jogo *jogo, NivelId destino);
 int jogo_descansar(Jogo *jogo);
 int jogo_especializar(Jogo *j, int indice, Caminho caminho);

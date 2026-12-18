@@ -111,15 +111,36 @@ static void montar_catalogo(Jogo *jogo) {
     jogo->carta_inimigo = (Carta){SOCO,"Soco","Ataque inimigo",'A',0,10};
 }
 
-static int montar_equipe(Jogo* jogo, const Equipe *e) {
+int jogo_vida_inicial(ClasseHeroi classe, int modo_sereno) {
+    if (classe < 0 || classe >= NUM_CLASSES) return 0;
+    static const int vida_sereno[NUM_CLASSES] = {95, 75, 65};
+    return modo_sereno ? vida_sereno[classe] : vida_classe[classe];
+}
+
+int jogo_cura_acampamento(const Jogo *jogo) {
+    return (jogo && jogo->modo_sereno) ? CURA_ACAMPAMENTO_SERENO : CURA_ACAMPAMENTO;
+}
+
+int jogo_contar_sobreviventes(const Jogo *jogo) {
+    if (!jogo) return 0;
+    int vivos = 0;
+    for (int i = 0; i < jogo->batalha.quantidade_jogadores && i < MAX_JOGADORES; i++) {
+        if (jogo->batalha.jogadores[i].vivo) vivos++;
+    }
+    return vivos;
+}
+
+static int montar_equipe(Jogo* jogo, const Equipe *e, int modo_sereno) {
     if (!jogo || !equipe_valida(e)) return 0;
     memset(jogo, 0, sizeof *jogo);
+    jogo->modo_sereno = modo_sereno ? 1 : 0;
     montar_catalogo(jogo);
     jogo->batalha.quantidade_jogadores = MAX_JOGADORES;
     for (int i = 0; i < MAX_JOGADORES; i++) {
         const Escolha *h = &e->heroi[i];
         Personagem *p = &jogo->batalha.jogadores[i];
-        *p = criar_personagem(h->nome, vida_classe[h->classe], vida_classe[h->classe], 12 - 2*i, 1, i);
+        int vida = jogo_vida_inicial(h->classe, jogo->modo_sereno);
+        *p = criar_personagem(h->nome, vida, vida, 12 - 2*i, 1, i);
         p->classe = h->classe;
         jogo->baralhos[i] = criarBaralho();
         if (!jogo->baralhos[i]) goto erro;
@@ -151,14 +172,18 @@ void jogo_finalizar(Jogo* jogo) {
 }
 
 int jogo_inicializar(Jogo *jogo, const Equipe *e) {
-    return montar_equipe(jogo,e) && jogo_iniciar_combate(jogo,1);
+    return montar_equipe(jogo,e,0) && jogo_iniciar_combate(jogo,1);
 }
 
-int jogo_inicializar_campanha(Jogo *jogo, const Equipe *e) {
-    if (!montar_equipe(jogo,e)) return 0;
+int jogo_inicializar_campanha_modo(Jogo *jogo, const Equipe *e, int modo_sereno) {
+    if (!montar_equipe(jogo,e,modo_sereno)) return 0;
     jogo->campanha=1;
     jogo->estado=JOGO_VITORIA_COMBATE;
     return 1;
+}
+
+int jogo_inicializar_campanha(Jogo *jogo, const Equipe *e) {
+    return jogo_inicializar_campanha_modo(jogo, e, 0);
 }
 
 static int preparar_combate(Jogo *jogo, const Nivel *ficha) {
@@ -300,9 +325,10 @@ Carta carta_do_heroi(const Jogo *j,const Personagem *p,int id) {
 
 int jogo_descansar(Jogo *jogo) {
     if (!jogo || !jogo->campanha || jogo->nivel!=ACAMPAMENTO || jogo->descansou) return 0;
+    int cura = jogo_cura_acampamento(jogo);
     for(int i=0;i<jogo->batalha.quantidade_jogadores;i++) {
         Personagem *p=&jogo->batalha.jogadores[i];
-        curar(p,CURA_ACAMPAMENTO,p->vivo,p->vida_max);
+        curar(p,cura,p->vivo,p->vida_max);
     }
     jogo->descansou=1;
     return 1;

@@ -115,3 +115,18 @@ O menu **Acessibilidade** (no menu inicial e na pausa) reúne recursos para joga
 ![Opções de acessibilidade](docs/acessibilidade.png)
 ![Combate acessível](docs/combate-acessivel.png)
 
+## Modo Sereno e Desafio Clássico × Sereno
+
+Na tela de seleção de equipe (botão **Modo Sereno** ou tecla `F5`), qualquer jogador pode optar pelo **Modo Sereno** — uma experiência confortável e sem pressa, com nome acolhedor e inclusivo:
+
+- **Conforto automático**: ativa texto maior, legendas na tela, movimento reduzido e ritmo calmo do inimigo durante a partida, preservando as escolhas pessoais de voz, alto contraste e daltonismo sem sobrescrever o padrão do Modo Clássico.
+- **Equilíbrio mais acolhedor**: heróis começam com +25% de vida (95 / 75 / 65 PV) e o descanso no acampamento recupera até 27 PV por sobrevivente.
+- **Competição justa entre modos (`placar.txt`, `src/placar.c` e `tests/test_placar.c`)**: o menu **Placar Clássico × Sereno** e a tela final comparam os dois modos na mesma pontuação, usando critérios adaptados ao ritmo de cada estilo para que jogar com calma compita de igual para igual com jogar rápido:
+  - **Modo Clássico** (*rapidez e precisão*): fases vencidas (`200/fase` + `150` por campanha completa), bônus de velocidade por turno (até `300`) e sobreviventes (`50/herói`).
+  - **Modo Sereno** (*progresso e cuidado, sem pressa*): fases vencidas (`220/fase` + `160` por campanha completa), sobreviventes (`90/herói`) e cuidado por cura em combate (até `120`), **sem nenhuma penalidade por jogar em mais turnos**.
+
+![Seleção de equipe no Modo Sereno](docs/equipe-sereno.png)
+![Desafio Clássico × Sereno](docs/placar-duelo.png)
+![Resumo final no Modo Sereno](docs/final-sereno.png)
+
+

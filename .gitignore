@@ -61,3 +61,7 @@ recorde_teste*.txt
 # Opções de acessibilidade locais
 acessibilidade.txt
 acessibilidade_teste.txt
+
+# Placar comparativo local
+placar.txt
+placar_teste.txt
